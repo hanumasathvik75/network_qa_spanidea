@@ -1,0 +1,178 @@
+#!/bin/sh
+set -eu
+
+SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+REPO_ROOT=$(CDPATH= cd -- "$SCRIPT_DIR/../.." && pwd)
+CONFIG="$REPO_ROOT/network/qa_config.json"
+PROJECT_DEFAULT=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["project_name"])' "$CONFIG")
+TEMPLATE_DEFAULT=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["router_template_name"])' "$CONFIG")
+SERVER="${HOME}/.local/bin/gns3server"
+SERVER_CONFIG="${XDG_CONFIG_HOME:-$HOME/.config}/GNS3/3.0/gns3_server.conf"
+SERVER_PID="${XDG_CONFIG_HOME:-$HOME/.config}/GNS3/3.0/gns3_server.pid"
+SERVER_LOG="${XDG_CONFIG_HOME:-$HOME/.config}/GNS3/3.0/gns3_server.log"
+
+controller_ready() {
+  python3 - "$CONFIG" <<'PY'
+import json, sys, urllib.request
+config = json.load(open(sys.argv[1], encoding="utf-8"))
+url = config["controller_url"].rstrip("/") + config.get("api_prefix", "/v3") + "/version"
+try:
+    with urllib.request.urlopen(url, timeout=1) as response:
+        data = json.load(response)
+    raise SystemExit(0 if str(data.get("version", "")).startswith("3.") else 1)
+except Exception:
+    raise SystemExit(1)
+PY
+}
+
+start_controller() {
+  if controller_ready; then return; fi
+  if [ ! -x "$SERVER" ] || [ ! -f "$SERVER_CONFIG" ]; then
+    printf 'GNS3 3.x controller is unavailable; expected %s and %s\n' "$SERVER" "$SERVER_CONFIG" >&2
+    exit 1
+  fi
+  printf 'Starting the local GNS3 controller...\n'
+  "$SERVER" --config "$SERVER_CONFIG" --daemon --pid "$SERVER_PID" --log "$SERVER_LOG"
+  attempts=0
+  until controller_ready; do
+    attempts=$((attempts + 1))
+    if [ "$attempts" -ge 30 ]; then
+      printf 'GNS3 controller did not become ready. Check %s\n' "$SERVER_LOG" >&2
+      exit 1
+    fi
+    sleep 1
+  done
+}
+
+authenticate_controller() {
+  GNS3_ACCESS_TOKEN=$(python3 - "$CONFIG" <<'PY'
+import getpass, json, sys, urllib.error, urllib.request
+config = json.load(open(sys.argv[1], encoding="utf-8"))
+base = config["controller_url"].rstrip("/") + config.get("api_prefix", "/v3").rstrip("/")
+projects_url = base + "/projects"
+try:
+    with urllib.request.urlopen(projects_url, timeout=5):
+        pass
+except urllib.error.HTTPError as error:
+    if error.code != 401:
+        print(f"GNS3 controller returned HTTP {error.code} while checking login.", file=sys.stderr)
+        raise SystemExit(1)
+    for attempt in range(1, 4):
+        print(f"\nGNS3 controller login ({attempt}/3)", file=sys.stderr)
+        with open("/dev/tty", "r", encoding="utf-8") as terminal:
+            sys.stderr.write("Username [admin]: ")
+            sys.stderr.flush()
+            username = terminal.readline().rstrip("\r\n").strip() or "admin"
+        password = getpass.getpass("GNS3 password (hidden): ")
+        request = urllib.request.Request(
+            base + "/access/users/authenticate",
+            data=json.dumps({"username": username, "password": password}).encode(),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=10) as response:
+                token = json.load(response).get("access_token", "")
+        except urllib.error.HTTPError as auth_error:
+            if auth_error.code == 401:
+                print("GNS3 username or password was rejected. Try again.", file=sys.stderr)
+                continue
+            print(f"GNS3 login failed (HTTP {auth_error.code}).", file=sys.stderr)
+            raise SystemExit(1)
+        if not token:
+            print("GNS3 did not return an access token.", file=sys.stderr)
+            raise SystemExit(1)
+        print(token)
+        break
+    else:
+        print("GNS3 login failed after 3 attempts.", file=sys.stderr)
+        raise SystemExit(1)
+except urllib.error.URLError as error:
+    print(f"Could not reach the GNS3 controller: {error.reason}", file=sys.stderr)
+    raise SystemExit(1)
+PY
+  )
+  export GNS3_ACCESS_TOKEN
+}
+
+printf 'GNS3 project name [%s]: ' "$PROJECT_DEFAULT"
+IFS= read -r PROJECT_NAME
+PROJECT_NAME=${PROJECT_NAME:-$PROJECT_DEFAULT}
+
+while :; do
+  printf 'Topology type: [1] Standard (default)  [2] Custom: '
+  IFS= read -r TOPOLOGY_CHOICE
+  TOPOLOGY_CHOICE=${TOPOLOGY_CHOICE:-1}
+  case "$TOPOLOGY_CHOICE" in
+    1)
+      break
+      ;;
+    2)
+      printf 'Custom topology setup is not available yet; continuing with the standard topology.\n'
+      break
+      ;;
+    *)
+      printf 'Choose 1 for Standard or 2 for Custom.\n' >&2
+      ;;
+  esac
+done
+
+printf 'Router template: [1] %s (default)  [2] Enter another OcNOS template name: ' "$TEMPLATE_DEFAULT"
+IFS= read -r TEMPLATE_CHOICE
+if [ "$TEMPLATE_CHOICE" = "2" ]; then
+  printf 'OcNOS template name: '
+  IFS= read -r TEMPLATE_NAME
+  TEMPLATE_NAME=${TEMPLATE_NAME:-$TEMPLATE_DEFAULT}
+else
+  TEMPLATE_NAME=$TEMPLATE_DEFAULT
+fi
+
+while :; do
+  printf 'Routing protocol: [1] OSPF (default)  [2] RIP: '
+  IFS= read -r PROTOCOL_CHOICE
+  PROTOCOL_CHOICE=${PROTOCOL_CHOICE:-1}
+  case "$PROTOCOL_CHOICE" in
+    1)
+      ROUTING_PROTOCOL=ospf
+      break
+      ;;
+    2)
+      ROUTING_PROTOCOL=rip
+      break
+      ;;
+    *)
+      printf 'Choose 1 for OSPF or 2 for RIP.\n' >&2
+      ;;
+  esac
+done
+
+start_controller
+authenticate_controller
+
+AUTH_FILE=
+if [ -n "$GNS3_ACCESS_TOKEN" ]; then
+  AUTH_FILE=$(mktemp "${TMPDIR:-/tmp}/gns3-live-auth-$(id -u)-XXXXXX")
+  chmod 600 "$AUTH_FILE"
+  printf '%s' "$GNS3_ACCESS_TOKEN" > "$AUTH_FILE"
+fi
+STATUS_FILE=$(mktemp "${TMPDIR:-/tmp}/gns3-live-state-$(id -u)-XXXXXX")
+chmod 600 "$STATUS_FILE"
+printf '{"configured":[]}\n' > "$STATUS_FILE"
+export GNS3_LIVE_STATUS_FILE="$STATUS_FILE"
+trap 'if [ -n "${AUTH_FILE:-}" ]; then rm -f -- "$AUTH_FILE"; fi; if [ -n "${STATUS_FILE:-}" ]; then rm -f -- "$STATUS_FILE"; fi' EXIT
+
+QUERY=$(python3 -c 'import sys,urllib.parse; p={"projectName":sys.argv[1],"templateName":sys.argv[2]}; p.update({"authFile":sys.argv[3]} if sys.argv[3] else {}); p["statusFile"]=sys.argv[4]; print(urllib.parse.urlencode(p))' "$PROJECT_NAME" "$TEMPLATE_NAME" "$AUTH_FILE" "$STATUS_FILE")
+WORKSPACE="$REPO_ROOT/Network_QA.code-workspace"
+if [ -f "$WORKSPACE" ]; then
+  printf 'Opening the Network_QA workspace and live canvas in a fresh VS Code window...\n'
+  code --new-window "$WORKSPACE"
+  sleep 3
+fi
+code --open-url "vscode://network-qa-local.gns3-live-lab/open?$QUERY"
+cd "$REPO_ROOT"
+PYTHON="$REPO_ROOT/gns3-venv/bin/python"
+if [ ! -x "$PYTHON" ]; then
+  printf 'Project Python environment was not found at %s\n' "$PYTHON" >&2
+  exit 1
+fi
+PYTHONUNBUFFERED=1 "$PYTHON" -m network.main --project-name "$PROJECT_NAME" --template-name "$TEMPLATE_NAME" --protocol "$ROUTING_PROTOCOL"

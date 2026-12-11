@@ -1,0 +1,27 @@
+{
+  "controller_url": "http://127.0.0.1:3080",
+  "api_prefix": "/v3",
+  "project_name": "qww",
+  "router_template_name": "OcNOS-7.0.0s",
+  "router_template_id": "75174f1e-6d04-4da5-a609-f78f13e8e446",
+  "router_ram_mb": 1536,
+  "router_cpus": 2,
+  "router_maxcpus": 2,
+  "request_timeout": 20,
+  "router_config_dir": "network/configs/rip",
+  "router_start_timeout": 180,
+  "console_connect_timeout": 10,
+  "console_prompt_timeout": 120,
+  "console_command_delay": 0.25,
+  "console_commit_delay": 2.0,
+  "router_node_ids": {
+    "CE1": "4fd39cdb-40af-487c-9023-53209aaa0be8",
+    "PE1": "b5806c64-def9-473d-976c-ed45c310322a",
+    "P1": "a9695bba-7c06-4c39-b117-22db7b8b2fb2",
+    "P2": "dce83983-0a65-471e-a9d0-cfbb4e5e2cff",
+    "PE2": "56d559d6-d2f9-4c7c-9907-6089e190b119",
+    "CE2": "21dab4d1-659a-4770-bf02-de6d18487972"
+  },
+  "routing_protocol": "rip",
+  "project_id": "9017f474-bfb9-452c-bd8b-74d0f397d7f0"
+}

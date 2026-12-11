@@ -1,0 +1,5 @@
+GNS3/projects/
+gns3-venv/
+**/__pycache__/
+**/.pytest_cache/
+*.py[cod]

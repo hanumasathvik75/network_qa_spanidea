@@ -1,0 +1,17 @@
+{
+  "folders": [
+    {
+      "name": "Network_QA automation code",
+      "path": "network"
+    },
+    {
+      "name": "Network automation tests",
+      "path": "tests"
+    },
+    {
+      "name": "GNS3 projects (QA and backup)",
+      "path": "GNS3/projects"
+    }
+  ],
+  "settings": {}
+}

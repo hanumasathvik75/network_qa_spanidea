@@ -1,0 +1,26 @@
+{
+  "name": "gns3-live-lab",
+  "displayName": "GNS3 Live Lab",
+  "description": "Build a GNS3 lab and watch its topology appear beside your code.",
+  "version": "0.2.5",
+  "publisher": "network-qa-local",
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "Other"
+  ],
+  "main": "./extension.js",
+  "activationEvents": [
+    "onCommand:gns3LiveLab.open",
+    "onUri"
+  ],
+  "contributes": {
+    "commands": [
+      {
+        "command": "gns3LiveLab.open",
+        "title": "GNS3 Lab: Open Live Canvas"
+      }
+    ]
+  }
+}
