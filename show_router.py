@@ -1,0 +1,386 @@
+"""Interactive live router configuration and neighbor/route viewer."""
+
+from __future__ import annotations
+
+import argparse
+import os
+import re
+import shlex
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+from .api.client import GNS3Client
+from .config import load_config
+from .utils.validators import ROUTER_NAMES
+from .verification import NetworkVerifier, RouterConsole
+
+
+ROUTER_ALIASES = {
+    str(index): name for index, name in enumerate(ROUTER_NAMES, start=1)
+}
+ROUTER_ALIASES.update({f"r{index}": name for index, name in enumerate(ROUTER_NAMES, start=1)})
+ROUTER_ALIASES.update({name.casefold(): name for name in ROUTER_NAMES})
+
+
+def resolve_router_name(raw: str) -> str | None:
+    """Resolve user input like '1', 'r1', 'router 1', or 'CE1' to a router name."""
+    cleaned = re.sub(r"^\s*router\s+", "", raw.strip(), flags=re.IGNORECASE).casefold()
+    return ROUTER_ALIASES.get(cleaned)
+
+
+def _protocol_commands(protocol: str) -> tuple[str, ...]:
+    proto = protocol.casefold()
+    if proto == "ospf":
+        return ("show ip ospf neighbor",)
+    if proto == "rip":
+        return ("show ip rip", "show ip protocols")
+    return ()
+
+
+def fetch_router_snapshot(verifier: NetworkVerifier, router: str, protocol: str) -> str:
+    """Fetch running config, interfaces, routes, and protocol neighbors from one router."""
+    node = verifier.get_router_node(router)
+    port = node.get("console") or node.get("console_port")
+    host = node.get("console_host") or verifier.config.get("console_host", "127.0.0.1")
+    if not isinstance(port, int):
+        raise RuntimeError(f"GNS3 returned no console port for {router}.")
+
+    commands = (
+        "show ip interface brief",
+        "show ip route",
+        *_protocol_commands(protocol),
+        "show running-config",
+    )
+    sections = [f"=== {router} ({host}:{port}) [{protocol.upper()}] ==="]
+    console = RouterConsole(router, host, port, {"router_credentials": ("ocnos", "ocnos")})
+    try:
+        console.login_and_enable()
+        for cmd in commands:
+            output = console.command(cmd)
+            sections.append(f"\n--- {cmd} ---\n{output.strip()}")
+    finally:
+        console.close()
+    return "\n".join(sections) + "\n"
+
+
+def fetch_all_routers_snapshot(verifier: NetworkVerifier, protocol: str) -> str:
+    """Fetch full configuration, routes, and neighbors for all six routers."""
+    return "\n\n".join(
+        fetch_router_snapshot(verifier, name, protocol).rstrip()
+        for name in ROUTER_NAMES
+    ) + "\n"
+
+
+def fetch_router_logs(verifier: NetworkVerifier, router: str) -> str:
+    """Fetch OcNOS logfile and CLI command history from one router."""
+    node = verifier.get_router_node(router)
+    port = node.get("console") or node.get("console_port")
+    host = node.get("console_host") or verifier.config.get("console_host", "127.0.0.1")
+    if not isinstance(port, int):
+        raise RuntimeError(f"GNS3 returned no console port for {router}.")
+
+    sections = [f"=== {router} Logs ({host}:{port}) ==="]
+    console = RouterConsole(router, host, port, {"router_credentials": ("ocnos", "ocnos")})
+    try:
+        console.login_and_enable()
+        for cmd in ("show logging logfile", "show logging cli"):
+            output = console.command(cmd)
+            sections.append(f"\n--- {cmd} ---\n{output.strip()}")
+    finally:
+        console.close()
+    return "\n".join(sections) + "\n"
+
+
+def collect_all_router_logs(client: GNS3Client, config: dict) -> dict[str, Path]:
+    """Collect logs from all six routers and save them under reports/logs/."""
+    verifier = NetworkVerifier(client, config)
+    logs_dir = Path(__file__).resolve().parent / "reports" / "logs"
+    logs_dir.mkdir(parents=True, exist_ok=True)
+    saved: dict[str, Path] = {}
+    for name in ROUTER_NAMES:
+        out_path = logs_dir / f"{name}.log"
+        try:
+            content = fetch_router_logs(verifier, name)
+        except Exception as error:
+            content = f"=== {name} Logs ===\nFailed to collect logs: {error}\n"
+        out_path.write_text(content, encoding="utf-8")
+        saved[name] = out_path
+    return saved
+
+
+def _close_viewer_window(pid_path: Path | None) -> None:
+    if pid_path is None:
+        return
+    deadline = time.monotonic() + 1.0
+    while not pid_path.is_file() and time.monotonic() < deadline:
+        time.sleep(0.05)
+    try:
+        pid = int(pid_path.read_text(encoding="utf-8").strip())
+    except (OSError, ValueError):
+        return
+    for sig in (signal.SIGTERM, signal.SIGKILL):
+        try:
+            os.kill(pid, sig)
+        except OSError:
+            return
+        time.sleep(0.15)
+
+
+def _open_viewer_window(title: str, snapshot_path: Path, pid_path: Path) -> bool:
+    if not os.environ.get("DISPLAY"):
+        return False
+    terminal = shutil.which("gnome-terminal")
+    if not terminal:
+        return False
+    cmd = (
+        f"echo $$ > {shlex.quote(str(pid_path))}; "
+        f"cat {shlex.quote(str(snapshot_path))}; "
+        f"exec tail -f /dev/null"
+    )
+    try:
+        subprocess.Popen(
+            [terminal, "--window", f"--title={title}", "--", "bash", "-c", cmd],
+            start_new_session=True,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        return True
+    except OSError:
+        return False
+
+
+def interactive_inspect_loop(client: GNS3Client, config: dict, protocol: str) -> None:
+    """Prompt the user to inspect router(s) (1-6, 8=all) or run pytest (7)."""
+    verifier = NetworkVerifier(client, config)
+    view_dir = Path(tempfile.mkdtemp(prefix="ocnos_view_"))
+    prev_pid_path: Path | None = None
+
+    try:
+        while True:
+            print("\n=== GNS3 Router Inspector ===")
+            print("  [1] CE1   [2] PE1   [3] P1   [4] P2   [5] PE2   [6] CE2")
+            print("  [7] Run pytest")
+            print("  [8] Show every router configuration")
+            choice = input("\nDo you want to inspect routers? Choose 1-6, 7 (pytest), or 8 (all): ").strip()
+
+            if not choice or choice in {"7"} or choice.casefold() in {"done", "exit", "q", "quit", "pytest"}:
+                break
+
+            if choice == "8" or choice.casefold() == "all":
+                print("Fetching configurations, routes, and neighbors for all 6 routers...")
+                snapshot = fetch_all_routers_snapshot(verifier, protocol)
+                _close_viewer_window(prev_pid_path)
+                prev_pid_path = None
+                snapshot_path = view_dir / "ALL_ROUTERS.txt"
+                pid_path = view_dir / "ALL_ROUTERS.pid"
+                snapshot_path.write_text(snapshot, encoding="utf-8")
+                if _open_viewer_window("OcNOS - All Router Configurations", snapshot_path, pid_path):
+                    prev_pid_path = pid_path
+                    print("Opened window with all 6 router configurations.")
+                else:
+                    print(snapshot)
+                continue
+
+            router = resolve_router_name(choice)
+            if not router:
+                print(f"Invalid choice {choice!r}. Enter 1-6, 7 (pytest), or 8 (all).")
+                continue
+
+            print(f"Fetching live configuration, routes, and neighbors from {router}...")
+            snapshot = fetch_router_snapshot(verifier, router, protocol)
+            _close_viewer_window(prev_pid_path)
+            prev_pid_path = None
+
+            snapshot_path = view_dir / f"{router}.txt"
+            pid_path = view_dir / f"{router}.pid"
+            snapshot_path.write_text(snapshot, encoding="utf-8")
+            if _open_viewer_window(f"OcNOS - {router} Config & Neighbors", snapshot_path, pid_path):
+                prev_pid_path = pid_path
+                print(f"Opened {router} configuration window.")
+            else:
+                print(snapshot)
+    finally:
+        _close_viewer_window(prev_pid_path)
+
+
+def launch_inspector_popup(client: GNS3Client, config: dict, protocol: str) -> None:
+    """Pop open a small terminal window on top of GNS3 for router inspection."""
+    terminal = shutil.which("gnome-terminal") if os.environ.get("DISPLAY") else None
+    if not terminal:
+        interactive_inspect_loop(client, config, protocol)
+        return
+
+    done_dir = Path(tempfile.mkdtemp(prefix="ocnos_menu_"))
+    done_file = done_dir / "done"
+    repo_parent = str(Path(__file__).resolve().parents[1])
+    existing_pp = os.environ.get("PYTHONPATH", "")
+    pythonpath = f"{repo_parent}:{existing_pp}" if existing_pp else repo_parent
+    cmd = (
+        f"PYTHONPATH={shlex.quote(pythonpath)} "
+        f"{shlex.quote(sys.executable)} -m network.show_router "
+        f"--menu --protocol {shlex.quote(protocol)}; "
+        f"touch {shlex.quote(str(done_file))}"
+    )
+    try:
+        subprocess.Popen(
+            [
+                terminal,
+                "--window",
+                "--geometry=85x22",
+                "--title=GNS3 Router Inspector",
+                "--",
+                "bash",
+                "-c",
+                cmd,
+            ],
+            start_new_session=True,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+    except OSError:
+        interactive_inspect_loop(client, config, protocol)
+        return
+
+    print("\nOpened GNS3 Router Inspector window. Select 1-6, 7 (pytest), or 8 (all) there...")
+    while not done_file.exists():
+        time.sleep(0.25)
+
+
+def interactive_log_viewer_loop(client: GNS3Client, config: dict) -> None:
+    """Collect all router logs into reports/logs/ and let the user view any router's logs."""
+    print("Collecting logs from all 6 routers into reports/logs/...")
+    saved_logs = collect_all_router_logs(client, config)
+    view_dir = Path(tempfile.mkdtemp(prefix="ocnos_logview_"))
+    prev_pid_path: Path | None = None
+
+    try:
+        while True:
+            print("\n=== GNS3 Router Log Viewer (saved in reports/logs/) ===")
+            print("  [1] CE1   [2] PE1   [3] P1   [4] P2   [5] PE2   [6] CE2")
+            print("  [8] Show all router logs")
+            print("  [Enter/done] Finish and close")
+            choice = input("\nSelect router to view logs (1-6, 8=all, Enter=done): ").strip()
+
+            if not choice or choice.casefold() in {"done", "exit", "q", "quit"}:
+                break
+
+            if choice == "8" or choice.casefold() == "all":
+                combined = "\n\n".join(
+                    saved_logs[name].read_text(encoding="utf-8").rstrip()
+                    for name in ROUTER_NAMES
+                ) + "\n"
+                _close_viewer_window(prev_pid_path)
+                prev_pid_path = None
+                all_path = view_dir / "ALL_LOGS.txt"
+                pid_path = view_dir / "ALL_LOGS.pid"
+                all_path.write_text(combined, encoding="utf-8")
+                if _open_viewer_window("OcNOS - All Router Logs", all_path, pid_path):
+                    prev_pid_path = pid_path
+                    print("Opened window with all 6 router logs.")
+                else:
+                    print(combined)
+                continue
+
+            router = resolve_router_name(choice)
+            if not router:
+                print(f"Invalid choice {choice!r}. Enter 1-6, 8 (all), or press Enter.")
+                continue
+
+            _close_viewer_window(prev_pid_path)
+            prev_pid_path = None
+            pid_path = view_dir / f"{router}.pid"
+            if _open_viewer_window(f"OcNOS - {router} Logs", saved_logs[router], pid_path):
+                prev_pid_path = pid_path
+                print(f"Opened {router} log window ({saved_logs[router]}).")
+            else:
+                print(saved_logs[router].read_text(encoding="utf-8"))
+    finally:
+        _close_viewer_window(prev_pid_path)
+
+
+def launch_log_viewer_popup(client: GNS3Client, config: dict) -> None:
+    """Pop open a small terminal window after pytest to view collected router logs."""
+    terminal = shutil.which("gnome-terminal") if os.environ.get("DISPLAY") else None
+    if not terminal:
+        interactive_log_viewer_loop(client, config)
+        return
+
+    done_dir = Path(tempfile.mkdtemp(prefix="ocnos_logmenu_"))
+    done_file = done_dir / "done"
+    repo_parent = str(Path(__file__).resolve().parents[1])
+    existing_pp = os.environ.get("PYTHONPATH", "")
+    pythonpath = f"{repo_parent}:{existing_pp}" if existing_pp else repo_parent
+    cmd = (
+        f"PYTHONPATH={shlex.quote(pythonpath)} "
+        f"{shlex.quote(sys.executable)} -m network.show_router --logs; "
+        f"touch {shlex.quote(str(done_file))}"
+    )
+    try:
+        subprocess.Popen(
+            [
+                terminal,
+                "--window",
+                "--geometry=85x22",
+                "--title=GNS3 Router Log Viewer",
+                "--",
+                "bash",
+                "-c",
+                cmd,
+            ],
+            start_new_session=True,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+    except OSError:
+        interactive_log_viewer_loop(client, config)
+        return
+
+    print("\nOpened GNS3 Router Log Viewer window. Inspect logs (1-6, 8) or press Enter to close...")
+    while not done_file.exists():
+        time.sleep(0.25)
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Inspect a configured GNS3 OcNOS router.")
+    parser.add_argument("router", nargs="?", help="Router name or number (1-6, CE1, PE1, P1, P2, PE2, CE2).")
+    parser.add_argument("--menu", action="store_true", help="Launch the interactive 1-8 inspector menu.")
+    parser.add_argument("--logs", action="store_true", help="Collect and view logs from all 6 routers.")
+    parser.add_argument("--protocol", default="", help="Routing protocol override (ospf/rip).")
+    args = parser.parse_args(argv)
+
+    config = load_config()
+    protocol = str(args.protocol or config.get("routing_protocol", "ospf"))
+    client = GNS3Client(
+        config["controller_url"],
+        config.get("api_prefix", "/v3"),
+        int(config.get("request_timeout", 20)),
+    )
+
+    if args.logs:
+        interactive_log_viewer_loop(client, config)
+        return 0
+
+    if args.menu:
+        interactive_inspect_loop(client, config, protocol)
+        return 0
+
+    if not args.router:
+        parser.error("Provide a router (1-6 or CE1..CE2) or pass --menu.")
+
+    router = resolve_router_name(args.router)
+    if not router:
+        print(f"Unknown router {args.router!r}. Choose 1-6 or {', '.join(ROUTER_NAMES)}.", file=sys.stderr)
+        return 1
+
+    verifier = NetworkVerifier(client, config)
+    print(fetch_router_snapshot(verifier, router, protocol))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

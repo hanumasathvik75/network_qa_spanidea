@@ -1,0 +1,239 @@
+#!/bin/sh
+set -eu
+
+SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+REPO_ROOT=$(CDPATH= cd -- "$SCRIPT_DIR/../.." && pwd)
+CONFIG="$REPO_ROOT/network/qa_config.json"
+PROJECT_DEFAULT=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["project_name"])' "$CONFIG")
+TEMPLATE_DEFAULT=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["router_template_name"])' "$CONFIG")
+PROTOCOL_DEFAULT=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("routing_protocol", "ospf"))' "$CONFIG")
+SERVER="${HOME}/.local/bin/gns3server"
+SERVER_CONFIG="${XDG_CONFIG_HOME:-$HOME/.config}/GNS3/3.0/gns3_server.conf"
+SERVER_PID="${XDG_CONFIG_HOME:-$HOME/.config}/GNS3/3.0/gns3_server.pid"
+SERVER_LOG="${XDG_CONFIG_HOME:-$HOME/.config}/GNS3/3.0/gns3_server.log"
+
+controller_ready() {
+  python3 - "$CONFIG" <<'PY'
+import json, sys, urllib.request
+config = json.load(open(sys.argv[1], encoding="utf-8"))
+url = config["controller_url"].rstrip("/") + config.get("api_prefix", "/v3") + "/version"
+try:
+    with urllib.request.urlopen(url, timeout=1) as response:
+        data = json.load(response)
+    raise SystemExit(0 if str(data.get("version", "")).startswith("3.") else 1)
+except Exception:
+    raise SystemExit(1)
+PY
+}
+
+start_controller() {
+  if controller_ready; then return; fi
+  if [ ! -x "$SERVER" ] || [ ! -f "$SERVER_CONFIG" ]; then
+    printf 'GNS3 3.x controller is unavailable; expected %s and %s\n' "$SERVER" "$SERVER_CONFIG" >&2
+    exit 1
+  fi
+  printf 'Starting the local GNS3 controller...\n'
+  "$SERVER" --config "$SERVER_CONFIG" --daemon --pid "$SERVER_PID" --log "$SERVER_LOG"
+  attempts=0
+  until controller_ready; do
+    attempts=$((attempts + 1))
+    if [ "$attempts" -ge 30 ]; then
+      printf 'GNS3 controller did not become ready. Check %s\n' "$SERVER_LOG" >&2
+      exit 1
+    fi
+    sleep 1
+  done
+}
+
+authenticate_controller() {
+  GNS3_ACCESS_TOKEN=$(python3 - "$CONFIG" <<'PY'
+import getpass, json, sys, urllib.error, urllib.request
+config = json.load(open(sys.argv[1], encoding="utf-8"))
+base = config["controller_url"].rstrip("/") + config.get("api_prefix", "/v3").rstrip("/")
+projects_url = base + "/projects"
+try:
+    with urllib.request.urlopen(projects_url, timeout=5):
+        pass
+except urllib.error.HTTPError as error:
+    if error.code != 401:
+        print(f"GNS3 controller returned HTTP {error.code} while checking login.", file=sys.stderr)
+        raise SystemExit(1)
+    for attempt in range(1, 4):
+        print(f"\nGNS3 controller login ({attempt}/3)", file=sys.stderr)
+        with open("/dev/tty", "r", encoding="utf-8") as terminal:
+            sys.stderr.write("Username [admin]: ")
+            sys.stderr.flush()
+            username = terminal.readline().rstrip("\r\n").strip() or "admin"
+        password = getpass.getpass("GNS3 password (hidden): ")
+        request = urllib.request.Request(
+            base + "/access/users/authenticate",
+            data=json.dumps({"username": username, "password": password}).encode(),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=10) as response:
+                token = json.load(response).get("access_token", "")
+        except urllib.error.HTTPError as auth_error:
+            if auth_error.code == 401:
+                print("GNS3 username or password was rejected. Try again.", file=sys.stderr)
+                continue
+            print(f"GNS3 login failed (HTTP {auth_error.code}).", file=sys.stderr)
+            raise SystemExit(1)
+        if not token:
+            print("GNS3 did not return an access token.", file=sys.stderr)
+            raise SystemExit(1)
+        print(token)
+        break
+    else:
+        print("GNS3 login failed after 3 attempts.", file=sys.stderr)
+        raise SystemExit(1)
+except urllib.error.URLError as error:
+    print(f"Could not reach the GNS3 controller: {error.reason}", file=sys.stderr)
+    raise SystemExit(1)
+PY
+  )
+  export GNS3_ACCESS_TOKEN
+}
+
+printf 'GNS3 project name [%s]: ' "$PROJECT_DEFAULT"
+IFS= read -r PROJECT_NAME
+PROJECT_NAME=${PROJECT_NAME:-$PROJECT_DEFAULT}
+
+TOPOLOGY_MODE=standard
+SWITCH_COUNT=1
+PC_COUNT=0
+PC_SUBNET=192.168.100.0/24
+PC_GATEWAY=
+CUSTOM_PATTERN=bus
+while :; do
+  printf 'Topology type: [1] Standard (default)  [2] Custom: '
+  IFS= read -r TOPOLOGY_CHOICE
+  TOPOLOGY_CHOICE=${TOPOLOGY_CHOICE:-1}
+  case "$TOPOLOGY_CHOICE" in
+    1)
+      break
+      ;;
+    2)
+      TOPOLOGY_MODE=custom
+      CUSTOM_PATTERN=bus
+      while :; do
+        printf 'Custom pattern: [1] Bus (default) [2] Star [3] Mesh: '
+        IFS= read -r PATTERN_CHOICE
+        PATTERN_CHOICE=${PATTERN_CHOICE:-1}
+        case "$PATTERN_CHOICE" in
+          1|bus|BUS) CUSTOM_PATTERN=bus; break ;;
+          2|star|STAR) CUSTOM_PATTERN=star; break ;;
+          3|mesh|MESH) CUSTOM_PATTERN=mesh; break ;;
+          *) printf 'Ring and Tree are not available yet. Choose Bus, Star, or Mesh.\n' >&2 ;;
+        esac
+      done
+      case "$PROJECT_NAME" in
+        *-bus-custom) PROJECT_NAME=${PROJECT_NAME%-bus-custom} ;;
+        *-star-custom) PROJECT_NAME=${PROJECT_NAME%-star-custom} ;;
+        *-mesh-custom) PROJECT_NAME=${PROJECT_NAME%-mesh-custom} ;;
+        *-custom) PROJECT_NAME=${PROJECT_NAME%-custom} ;;
+      esac
+      PROJECT_NAME="${PROJECT_NAME}-${CUSTOM_PATTERN}-custom"
+      while :; do
+        printf 'Number of OcNOS switches [1]: '
+        IFS= read -r SWITCH_COUNT
+        SWITCH_COUNT=${SWITCH_COUNT:-1}
+        case "$SWITCH_COUNT" in
+          ''|*[!0-9]*|0)
+            printf 'Enter a number of switches greater than zero.\n' >&2
+            ;;
+          *) break ;;
+        esac
+      done
+      while :; do
+        printf 'Number of VPCS PCs [0]: '
+        IFS= read -r PC_COUNT
+        PC_COUNT=${PC_COUNT:-0}
+        case "$PC_COUNT" in
+          ''|*[!0-9]*)
+            printf 'Enter zero or a positive PC count.\n' >&2
+            ;;
+          *) break ;;
+        esac
+      done
+      printf 'PC subnet and prefix [192.168.100.0/24]: '
+      IFS= read -r PC_SUBNET
+      PC_SUBNET=${PC_SUBNET:-192.168.100.0/24}
+      printf 'PC gateway (leave empty to use the first host in the subnet): '
+      IFS= read -r PC_GATEWAY
+      break
+      ;;
+    *)
+      printf 'Choose 1 for Standard or 2 for Custom.\n' >&2
+      ;;
+  esac
+done
+
+printf 'Router template: [1] %s (default)  [2] Enter another OcNOS template name: ' "$TEMPLATE_DEFAULT"
+IFS= read -r TEMPLATE_CHOICE
+if [ "$TEMPLATE_CHOICE" = "2" ]; then
+  printf 'OcNOS template name: '
+  IFS= read -r TEMPLATE_NAME
+  TEMPLATE_NAME=${TEMPLATE_NAME:-$TEMPLATE_DEFAULT}
+else
+  TEMPLATE_NAME=$TEMPLATE_DEFAULT
+fi
+
+ROUTING_PROTOCOL=$PROTOCOL_DEFAULT
+if [ "$TOPOLOGY_MODE" = "standard" ]; then
+  case "$PROTOCOL_DEFAULT" in
+    ospf) PROTOCOL_DEFAULT_CHOICE=1 ;;
+    rip) PROTOCOL_DEFAULT_CHOICE=2 ;;
+    bgp) PROTOCOL_DEFAULT_CHOICE=3 ;;
+    isis) PROTOCOL_DEFAULT_CHOICE=4 ;;
+    static) PROTOCOL_DEFAULT_CHOICE=5 ;;
+    mpls) PROTOCOL_DEFAULT_CHOICE=6 ;;
+    ldp) PROTOCOL_DEFAULT_CHOICE=7 ;;
+    *) PROTOCOL_DEFAULT=ospf; PROTOCOL_DEFAULT_CHOICE=1 ;;
+  esac
+
+  while :; do
+    printf 'Routing protocol:\n'
+    printf '  [1] OSPF  [2] RIP  [3] BGP\n'
+    printf '  [4] IS-IS  [5] Static  [6] MPLS  [7] LDP  (default: %s): ' "$PROTOCOL_DEFAULT"
+    IFS= read -r PROTOCOL_CHOICE
+    PROTOCOL_CHOICE=${PROTOCOL_CHOICE:-$PROTOCOL_DEFAULT_CHOICE}
+    case "$PROTOCOL_CHOICE" in
+      1|ospf|OSPF) ROUTING_PROTOCOL=ospf; break ;;
+      2|rip|RIP) ROUTING_PROTOCOL=rip; break ;;
+      3|bgp|BGP) ROUTING_PROTOCOL=bgp; break ;;
+      4|isis|IS-IS|is-is|IS_IS) ROUTING_PROTOCOL=isis; break ;;
+      5|static|STATIC) ROUTING_PROTOCOL=static; break ;;
+      6|mpls|MPLS) ROUTING_PROTOCOL=mpls; break ;;
+      7|ldp|LDP) ROUTING_PROTOCOL=ldp; break ;;
+      *) printf 'Choose 1-7 or enter one of: OSPF, RIP, BGP, IS-IS, Static, MPLS, LDP.\n' >&2 ;;
+    esac
+  done
+fi
+
+start_controller
+authenticate_controller
+
+AUTH_FILE=
+if [ -n "$GNS3_ACCESS_TOKEN" ]; then
+  AUTH_FILE=$(mktemp "${TMPDIR:-/tmp}/gns3-live-auth-$(id -u)-XXXXXX")
+  chmod 600 "$AUTH_FILE"
+  printf '%s' "$GNS3_ACCESS_TOKEN" > "$AUTH_FILE"
+fi
+STATUS_FILE=$(mktemp "${TMPDIR:-/tmp}/gns3-live-state-$(id -u)-XXXXXX")
+chmod 600 "$STATUS_FILE"
+printf '{"configured":[]}\n' > "$STATUS_FILE"
+export GNS3_LIVE_STATUS_FILE="$STATUS_FILE"
+trap 'if [ -n "${AUTH_FILE:-}" ]; then rm -f -- "$AUTH_FILE"; fi; if [ -n "${STATUS_FILE:-}" ]; then rm -f -- "$STATUS_FILE"; fi' EXIT
+
+QUERY=$(python3 -c 'import sys,urllib.parse; p={"projectName":sys.argv[1],"templateName":sys.argv[2]}; p.update({"authFile":sys.argv[3]} if sys.argv[3] else {}); p["statusFile"]=sys.argv[4]; print(urllib.parse.urlencode(p))' "$PROJECT_NAME" "$TEMPLATE_NAME" "$AUTH_FILE" "$STATUS_FILE")
+code --open-url "vscode://network-qa-local.gns3-live-lab/open?$QUERY"
+cd "$REPO_ROOT"
+PYTHON="$REPO_ROOT/gns3-venv/bin/python"
+if [ ! -x "$PYTHON" ]; then
+  printf 'Project Python environment was not found at %s\n' "$PYTHON" >&2
+  exit 1
+fi
+printf '\nLaunching %s topology in project %s.\n' "${TOPOLOGY_MODE}" "$PROJECT_NAME"
+PYTHONUNBUFFERED=1 "$PYTHON" -m network.main --project-name "$PROJECT_NAME" --template-name "$TEMPLATE_NAME" --protocol "$ROUTING_PROTOCOL" --topology "$TOPOLOGY_MODE" --pattern "$CUSTOM_PATTERN" --switch-count "$SWITCH_COUNT" --pc-count "$PC_COUNT" --pc-subnet "$PC_SUBNET" --gateway "$PC_GATEWAY"

@@ -1,0 +1,70 @@
+{
+  "controller_url": "http://127.0.0.1:3080",
+  "api_prefix": "/v3",
+  "project_name": "12qwerty",
+  "router_template_name": "OcNOS-7.0.0s",
+  "router_template_id": "75174f1e-6d04-4da5-a609-f78f13e8e446",
+  "router_ram_mb": 1536,
+  "router_cpus": 2,
+  "router_maxcpus": 2,
+  "request_timeout": 20,
+  "router_config_dir": "network/configs/ospf",
+  "router_start_timeout": 180,
+  "console_connect_timeout": 10,
+  "console_prompt_timeout": 120,
+  "console_command_delay": 0.25,
+  "console_commit_delay": 2.0,
+  "router_node_ids": {
+    "CE1": "bd85acf2-603f-41c1-84e6-644c47e95208",
+    "PE1": "862f40c3-4b7c-42d0-879b-3a9c0ec7d4c8",
+    "P1": "fde857d2-c40b-4c1c-8a62-56c17ff851ed",
+    "P2": "9aa98cbc-a593-42f8-ba68-90ff12759a58",
+    "PE2": "bcfefa1a-13d8-4ee6-a956-ce7a7a266379",
+    "CE2": "a00f7a56-4ff2-470a-b51a-bc11ac55a6ec"
+  },
+  "routing_protocol": "ospf",
+  "interface_addresses": {
+    "CE1": {
+      "eth0": "10.0.0.21/30"
+    },
+    "PE1": {
+      "eth0": "10.0.0.22/30",
+      "eth1": "10.0.0.5/30"
+    },
+    "P1": {
+      "eth0": "10.0.0.6/30",
+      "eth1": "10.0.0.9/30"
+    },
+    "P2": {
+      "eth0": "10.0.0.10/30",
+      "eth1": "10.0.0.13/30"
+    },
+    "PE2": {
+      "eth0": "10.0.0.14/30",
+      "eth1": "10.0.0.17/30"
+    },
+    "CE2": {
+      "eth0": "10.0.0.18/30"
+    }
+  },
+  "interface_networks": {
+    "CE1_PE1": "10.0.0.20/30",
+    "PE1_P1": "10.0.0.4/30",
+    "P1_P2": "10.0.0.8/30",
+    "P2_PE2": "10.0.0.12/30",
+    "PE2_CE2": "10.0.0.16/30"
+  },
+  "custom_node_ids": {},
+  "custom_addressing": {
+    "subnet": "192.168.100.0/24",
+    "gateway": "192.168.100.1",
+    "pc_addresses": {
+      "PC1": "192.168.100.2",
+      "PC2": "192.168.100.3",
+      "PC3": "192.168.100.4",
+      "PC4": "192.168.100.5",
+      "PC5": "192.168.100.6"
+    }
+  },
+  "project_id": "53023086-1834-4a32-846f-eaafb285ccca"
+}
