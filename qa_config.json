@@ -1,7 +1,7 @@
 {
   "controller_url": "http://127.0.0.1:3080",
   "api_prefix": "/v3",
-  "project_name": "12qwerty",
+  "project_name": "trhgnjkvnfds",
   "router_template_name": "OcNOS-7.0.0s",
   "router_template_id": "75174f1e-6d04-4da5-a609-f78f13e8e446",
   "router_ram_mb": 1536,
@@ -15,12 +15,12 @@
   "console_command_delay": 0.25,
   "console_commit_delay": 2.0,
   "router_node_ids": {
-    "CE1": "bd85acf2-603f-41c1-84e6-644c47e95208",
-    "PE1": "862f40c3-4b7c-42d0-879b-3a9c0ec7d4c8",
-    "P1": "fde857d2-c40b-4c1c-8a62-56c17ff851ed",
-    "P2": "9aa98cbc-a593-42f8-ba68-90ff12759a58",
-    "PE2": "bcfefa1a-13d8-4ee6-a956-ce7a7a266379",
-    "CE2": "a00f7a56-4ff2-470a-b51a-bc11ac55a6ec"
+    "CE1": "275e092a-487b-4974-99a7-aa31ff8b4df1",
+    "PE1": "4e1c575f-8509-4359-9a77-976f53ab90c6",
+    "P1": "a7302aa9-55d3-4a62-bcd8-f587705b8094",
+    "P2": "3fd90db6-4dd5-491e-865f-37b493e1ea05",
+    "PE2": "868eac6e-52bd-4b45-9d92-f8bf3af00b4d",
+    "CE2": "525a1f08-82e4-440c-b812-e69052c0c952"
   },
   "routing_protocol": "ospf",
   "interface_addresses": {
@@ -66,5 +66,5 @@
       "PC5": "192.168.100.6"
     }
   },
-  "project_id": "53023086-1834-4a32-846f-eaafb285ccca"
+  "project_id": "96fb666a-6e22-4960-8d41-1506304f8b32"
 }

@@ -38,7 +38,11 @@ def _protocol_commands(protocol: str) -> tuple[str, ...]:
     if proto == "ospf":
         return ("show ip ospf neighbor",)
     if proto == "rip":
-        return ("show ip rip", "show ip protocols")
+        return ("show ip rip", "show ip protocols", "show ip route rip")
+    if proto == "bgp":
+        return ("show ip bgp summary",)
+    if proto == "ldp":
+        return ("show mpls ldp neighbor",)
     return ()
 
 
@@ -76,19 +80,27 @@ def fetch_all_routers_snapshot(verifier: NetworkVerifier, protocol: str) -> str:
     ) + "\n"
 
 
-def fetch_router_logs(verifier: NetworkVerifier, router: str) -> str:
-    """Fetch OcNOS logfile and CLI command history from one router."""
+def fetch_router_logs(verifier: NetworkVerifier, router: str, protocol: str = "") -> str:
+    """Fetch OcNOS logfile, CLI history, interfaces, routes, and running-config from one router."""
     node = verifier.get_router_node(router)
     port = node.get("console") or node.get("console_port")
     host = node.get("console_host") or verifier.config.get("console_host", "127.0.0.1")
     if not isinstance(port, int):
         raise RuntimeError(f"GNS3 returned no console port for {router}.")
 
+    commands = (
+        "show logging logfile",
+        "show logging cli",
+        "show ip interface brief",
+        "show ip route",
+        *_protocol_commands(protocol),
+        "show running-config",
+    )
     sections = [f"=== {router} Logs ({host}:{port}) ==="]
     console = RouterConsole(router, host, port, {"router_credentials": ("ocnos", "ocnos")})
     try:
         console.login_and_enable()
-        for cmd in ("show logging logfile", "show logging cli"):
+        for cmd in commands:
             output = console.command(cmd)
             sections.append(f"\n--- {cmd} ---\n{output.strip()}")
     finally:
@@ -99,13 +111,14 @@ def fetch_router_logs(verifier: NetworkVerifier, router: str) -> str:
 def collect_all_router_logs(client: GNS3Client, config: dict) -> dict[str, Path]:
     """Collect logs from all six routers and save them under reports/logs/."""
     verifier = NetworkVerifier(client, config)
+    protocol = str(config.get("routing_protocol", ""))
     logs_dir = Path(__file__).resolve().parent / "reports" / "logs"
     logs_dir.mkdir(parents=True, exist_ok=True)
     saved: dict[str, Path] = {}
     for name in ROUTER_NAMES:
         out_path = logs_dir / f"{name}.log"
         try:
-            content = fetch_router_logs(verifier, name)
+            content = fetch_router_logs(verifier, name, protocol)
         except Exception as error:
             content = f"=== {name} Logs ===\nFailed to collect logs: {error}\n"
         out_path.write_text(content, encoding="utf-8")
@@ -345,16 +358,102 @@ def launch_log_viewer_popup(client: GNS3Client, config: dict) -> None:
         time.sleep(0.25)
 
 
+SWITCH_PROTOCOLS = ("ospf", "rip", "bgp", "isis", "static", "mpls", "ldp")
+
+
+def prompt_next_protocol_loop(current_protocol: str) -> str | None:
+    """Ask the user whether to switch to another routing protocol or exit."""
+    while True:
+        print("\n=== Try Another Routing Protocol? ===")
+        print(f"Current protocol: {current_protocol.upper()}\n")
+        for idx, proto in enumerate(SWITCH_PROTOCOLS, start=1):
+            print(f"  [{idx}] {proto.upper()}")
+        print("  [Enter / 0] Exit")
+
+        choice = input("\nWant to try another protocol? Choose 1-7 (or Enter to exit): ").strip()
+        if not choice or choice in {"0"} or choice.casefold() in {"q", "quit", "exit", "done", "no", "n"}:
+            return None
+
+        if choice.isdigit():
+            index = int(choice) - 1
+            if 0 <= index < len(SWITCH_PROTOCOLS):
+                return SWITCH_PROTOCOLS[index]
+        elif choice.casefold() in SWITCH_PROTOCOLS:
+            return choice.casefold()
+
+        print(f"Invalid choice {choice!r}. Enter 1-{len(SWITCH_PROTOCOLS)}, a protocol name, or press Enter to exit.")
+
+
+def launch_protocol_switcher_popup(current_protocol: str) -> str | None:
+    """Pop open a small terminal window asking if the user wants to switch protocols."""
+    terminal = shutil.which("gnome-terminal") if os.environ.get("DISPLAY") else None
+    if not terminal:
+        if sys.stdin.isatty():
+            return prompt_next_protocol_loop(current_protocol)
+        return None
+
+    done_dir = Path(tempfile.mkdtemp(prefix="ocnos_switch_"))
+    done_file = done_dir / "done"
+    choice_file = done_dir / "choice"
+    repo_parent = str(Path(__file__).resolve().parents[1])
+    existing_pp = os.environ.get("PYTHONPATH", "")
+    pythonpath = f"{repo_parent}:{existing_pp}" if existing_pp else repo_parent
+    cmd = (
+        f"PYTHONPATH={shlex.quote(pythonpath)} "
+        f"{shlex.quote(sys.executable)} -m network.show_router "
+        f"--switch-protocol --protocol {shlex.quote(current_protocol)} "
+        f"--choice-file {shlex.quote(str(choice_file))}; "
+        f"touch {shlex.quote(str(done_file))}"
+    )
+    try:
+        subprocess.Popen(
+            [
+                terminal,
+                "--window",
+                "--geometry=75x18",
+                "--title=Switch Routing Protocol",
+                "--",
+                "bash",
+                "-c",
+                cmd,
+            ],
+            start_new_session=True,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+    except OSError:
+        if sys.stdin.isatty():
+            return prompt_next_protocol_loop(current_protocol)
+        return None
+
+    print("\nOpened Switch Routing Protocol window. Choose 1-7 or press Enter to exit...")
+    while not done_file.exists():
+        time.sleep(0.25)
+
+    try:
+        selected = choice_file.read_text(encoding="utf-8").strip().casefold()
+    except OSError:
+        return None
+    return selected if selected in SWITCH_PROTOCOLS else None
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Inspect a configured GNS3 OcNOS router.")
     parser.add_argument("router", nargs="?", help="Router name or number (1-6, CE1, PE1, P1, P2, PE2, CE2).")
     parser.add_argument("--menu", action="store_true", help="Launch the interactive 1-8 inspector menu.")
     parser.add_argument("--logs", action="store_true", help="Collect and view logs from all 6 routers.")
+    parser.add_argument("--switch-protocol", action="store_true", help="Prompt to switch to another routing protocol.")
+    parser.add_argument("--choice-file", default="", help="Optional file path to write selected protocol.")
     parser.add_argument("--protocol", default="", help="Routing protocol override (ospf/rip).")
     args = parser.parse_args(argv)
 
     config = load_config()
     protocol = str(args.protocol or config.get("routing_protocol", "ospf"))
+    if args.switch_protocol:
+        selected = prompt_next_protocol_loop(protocol)
+        if args.choice_file:
+            Path(args.choice_file).write_text(selected or "", encoding="utf-8")
+        return 0
     client = GNS3Client(
         config["controller_url"],
         config.get("api_prefix", "/v3"),

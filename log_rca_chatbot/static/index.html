@@ -1,0 +1,886 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>LogRCA AI — Network Log &amp; Pytest Root Cause Analyzer</title>
+  <style>
+    :root {
+      --bg: #070b14;
+      --panel: #0d1424;
+      --panel-2: #111b2e;
+      --border: #1e2d4a;
+      --border-focus: #38bdf8;
+      --text: #e2e8f0;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --accent-2: #6366f1;
+      --emerald: #10b981;
+      --rose: #f43f5e;
+      --amber: #f59e0b;
+      --code-bg: #060a12;
+      --mono: "JetBrains Mono", "Fira Code", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      --sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: var(--sans);
+      background: radial-gradient(circle at top right, #0f1c36 0%, var(--bg) 55%);
+      color: var(--text);
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    header {
+      height: 58px;
+      padding: 0 20px;
+      border-bottom: 1px solid var(--border);
+      background: rgba(13, 20, 36, 0.85);
+      backdrop-filter: blur(10px);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-shrink: 0;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .logo {
+      width: 34px;
+      height: 34px;
+      border-radius: 10px;
+      background: linear-gradient(135deg, var(--accent), var(--accent-2));
+      display: grid;
+      place-items: center;
+      font-weight: 800;
+      font-size: 14px;
+      color: #040812;
+      box-shadow: 0 0 18px rgba(56, 189, 248, 0.35);
+    }
+
+    .brand-text h1 {
+      font-size: 15px;
+      font-weight: 700;
+      letter-spacing: 0.2px;
+    }
+
+    .brand-text p {
+      font-size: 11.5px;
+      color: var(--muted);
+    }
+
+    .header-actions {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 5px 11px;
+      border-radius: 999px;
+      font-size: 12px;
+      border: 1px solid var(--border);
+      background: var(--panel-2);
+      color: var(--muted);
+    }
+
+    .dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--emerald);
+      box-shadow: 0 0 8px var(--emerald);
+    }
+
+    .dot.busy {
+      background: var(--amber);
+      box-shadow: 0 0 8px var(--amber);
+      animation: pulse 1s infinite;
+    }
+
+    @keyframes pulse {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.35; }
+    }
+
+    select, button {
+      font-family: inherit;
+    }
+
+    .model-select {
+      background: var(--panel-2);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 6px 10px;
+      font-size: 12.5px;
+      outline: none;
+      cursor: pointer;
+    }
+
+    .model-select:focus {
+      border-color: var(--border-focus);
+    }
+
+    .btn-ghost {
+      background: transparent;
+      color: var(--muted);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 6px 12px;
+      font-size: 12.5px;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+
+    .btn-ghost:hover {
+      color: var(--text);
+      border-color: var(--accent);
+      background: rgba(56, 189, 248, 0.08);
+    }
+
+    main {
+      flex: 1;
+      display: grid;
+      grid-template-columns: 430px 1fr;
+      min-height: 0;
+    }
+
+    .sidebar {
+      border-right: 1px solid var(--border);
+      background: rgba(13, 20, 36, 0.72);
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      min-height: 0;
+      overflow-y: auto;
+    }
+
+    .input-card {
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      flex: 1;
+      min-height: 185px;
+    }
+
+    .card-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .card-title {
+      font-size: 12.5px;
+      font-weight: 600;
+      display: flex;
+      align-items: center;
+      gap: 7px;
+    }
+
+    .badge {
+      font-size: 10.5px;
+      padding: 2px 7px;
+      border-radius: 999px;
+      background: rgba(56, 189, 248, 0.14);
+      color: var(--accent);
+      font-weight: 600;
+    }
+
+    .badge.opt {
+      background: rgba(148, 163, 184, 0.14);
+      color: var(--muted);
+    }
+
+    .mini-actions {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .mini-btn {
+      background: rgba(255, 255, 255, 0.04);
+      color: var(--muted);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 3px 8px;
+      font-size: 11px;
+      cursor: pointer;
+    }
+
+    .mini-btn:hover {
+      color: var(--text);
+      border-color: var(--accent);
+    }
+
+    textarea.paste-box {
+      width: 100%;
+      flex: 1;
+      min-height: 110px;
+      resize: none;
+      background: var(--code-bg);
+      color: #cbd5e1;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px;
+      font-family: var(--mono);
+      font-size: 11.5px;
+      line-height: 1.45;
+      outline: none;
+    }
+
+    textarea.paste-box:focus {
+      border-color: var(--border-focus);
+    }
+
+    .meta-line {
+      font-size: 11px;
+      color: var(--muted);
+      display: flex;
+      justify-content: space-between;
+    }
+
+    .btn-primary {
+      background: linear-gradient(135deg, var(--accent), var(--accent-2));
+      color: #050a14;
+      font-weight: 700;
+      font-size: 13.5px;
+      border: none;
+      border-radius: 10px;
+      padding: 12px 16px;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      box-shadow: 0 6px 20px rgba(56, 189, 248, 0.22);
+      transition: transform 0.12s ease, opacity 0.15s ease;
+    }
+
+    .btn-primary:hover:not(:disabled) {
+      transform: translateY(-1px);
+    }
+
+    .btn-primary:disabled {
+      opacity: 0.55;
+      cursor: not-allowed;
+    }
+
+    .chat-pane {
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+      background: rgba(7, 11, 20, 0.5);
+    }
+
+    .messages {
+      flex: 1;
+      overflow-y: auto;
+      padding: 22px 26px;
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+    }
+
+    .welcome {
+      margin: auto;
+      max-width: 620px;
+      text-align: center;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 28px;
+    }
+
+    .welcome h2 {
+      font-size: 20px;
+      margin-bottom: 8px;
+    }
+
+    .welcome p {
+      color: var(--muted);
+      font-size: 13.5px;
+      line-height: 1.6;
+      margin-bottom: 18px;
+    }
+
+    .chips {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 8px;
+    }
+
+    .chip {
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 7px 12px;
+      border-radius: 999px;
+      font-size: 12px;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+
+    .chip:hover {
+      border-color: var(--accent);
+      background: rgba(56, 189, 248, 0.1);
+    }
+
+    .msg {
+      max-width: 900px;
+      width: 100%;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .msg-role {
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.6px;
+      color: var(--muted);
+    }
+
+    .msg.user .msg-role { color: var(--accent); }
+    .msg.assistant .msg-role { color: var(--emerald); }
+
+    .bubble {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 15px 18px;
+      font-size: 13.5px;
+      line-height: 1.65;
+    }
+
+    .msg.user .bubble {
+      background: rgba(56, 189, 248, 0.08);
+      border-color: rgba(56, 189, 248, 0.25);
+    }
+
+    .msg.error .bubble {
+      background: rgba(244, 63, 94, 0.09);
+      border-color: rgba(244, 63, 94, 0.4);
+      color: #fecdd3;
+    }
+
+    .bubble h1, .bubble h2, .bubble h3 {
+      margin: 12px 0 6px;
+      color: #f8fafc;
+      font-size: 15px;
+    }
+
+    .bubble h1:first-child, .bubble h2:first-child, .bubble h3:first-child {
+      margin-top: 0;
+    }
+
+    .bubble ul, .bubble ol {
+      margin: 6px 0 10px 20px;
+    }
+
+    .bubble li { margin: 4px 0; }
+
+    .bubble p { margin: 6px 0; }
+
+    .bubble code {
+      font-family: var(--mono);
+      font-size: 12px;
+      background: rgba(255, 255, 255, 0.07);
+      padding: 1px 5px;
+      border-radius: 4px;
+      color: #7dd3fc;
+    }
+
+    .code-wrap {
+      position: relative;
+      margin: 10px 0;
+      border-radius: 9px;
+      overflow: hidden;
+      border: 1px solid var(--border);
+      background: var(--code-bg);
+    }
+
+    .code-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 5px 10px;
+      background: #0b1220;
+      border-bottom: 1px solid var(--border);
+      font-size: 11px;
+      color: var(--muted);
+      font-family: var(--mono);
+    }
+
+    .copy-btn {
+      background: transparent;
+      border: 1px solid var(--border);
+      color: var(--muted);
+      font-size: 11px;
+      padding: 2px 8px;
+      border-radius: 5px;
+      cursor: pointer;
+    }
+
+    .copy-btn:hover { color: var(--text); border-color: var(--accent); }
+
+    .code-wrap pre {
+      padding: 11px 12px;
+      overflow-x: auto;
+      font-family: var(--mono);
+      font-size: 12px;
+      line-height: 1.5;
+      color: #e2e8f0;
+    }
+
+    .bubble table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 10px 0;
+      font-size: 12.5px;
+    }
+
+    .bubble th, .bubble td {
+      border: 1px solid var(--border);
+      padding: 7px 10px;
+      text-align: left;
+    }
+
+    .bubble th {
+      background: var(--panel-2);
+      color: var(--accent);
+    }
+
+    .composer {
+      border-top: 1px solid var(--border);
+      background: rgba(13, 20, 36, 0.88);
+      padding: 14px 24px;
+      display: flex;
+      gap: 10px;
+      align-items: flex-end;
+    }
+
+    .composer textarea {
+      flex: 1;
+      resize: none;
+      height: 44px;
+      max-height: 140px;
+      background: var(--code-bg);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 11px 14px;
+      font-family: inherit;
+      font-size: 13.5px;
+      outline: none;
+    }
+
+    .composer textarea:focus { border-color: var(--border-focus); }
+
+    .send-btn {
+      height: 44px;
+      padding: 0 18px;
+      border-radius: 10px;
+      border: none;
+      background: var(--accent);
+      color: #040812;
+      font-weight: 700;
+      font-size: 13px;
+      cursor: pointer;
+    }
+
+    .send-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+
+    ::-webkit-scrollbar { width: 8px; height: 8px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: #1e2d4a; border-radius: 999px; }
+
+    @media (max-width: 960px) {
+      main { grid-template-columns: 1fr; grid-template-rows: 46% 54%; }
+      .sidebar { border-right: none; border-bottom: 1px solid var(--border); }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <div class="logo">RCA</div>
+      <div class="brand-text">
+        <h1>LogRCA AI</h1>
+        <p>Dedicated Router Log &amp; Pytest Root-Cause Analyzer</p>
+      </div>
+    </div>
+    <div class="header-actions">
+      <div class="pill">
+        <span class="dot" id="statusDot"></span>
+        <span id="statusText">Ready</span>
+      </div>
+      <select id="modelSelect" class="model-select" title="Select Gemini Model">
+        <option value="gemini-3-flash-preview">gemini-3-flash-preview (Recommended)</option>
+        <option value="gemini-3.1-flash-lite">gemini-3.1-flash-lite (Fast)</option>
+        <option value="gemini-3.1-pro-preview">gemini-3.1-pro-preview (Deep RCA)</option>
+      </select>
+      <button class="btn-ghost" id="newChatBtn">New Session</button>
+    </div>
+  </header>
+
+  <main>
+    <aside class="sidebar">
+      <div class="input-card">
+        <div class="card-head">
+          <div class="card-title">Router Logs <span class="badge">Required / Recommended</span></div>
+          <div class="mini-actions">
+            <label class="mini-btn" style="cursor:pointer;">
+              Upload .log
+              <input type="file" id="logFileInput" accept=".log,.txt" multiple hidden />
+            </label>
+            <button class="mini-btn" id="clearLogsBtn">Clear</button>
+          </div>
+        </div>
+        <textarea
+          id="logsInput"
+          class="paste-box"
+          placeholder="Paste full router logs here (e.g., CE1..CE2 show logging logfile, show logging cli, show ip interface brief, show ip route, show running-config)..."
+        ></textarea>
+        <div class="meta-line">
+          <span id="logsStats">0 lines · 0 chars</span>
+          <span>Supports multi-file .log upload</span>
+        </div>
+      </div>
+
+      <div class="input-card">
+        <div class="card-head">
+          <div class="card-title">Pytest Report <span class="badge opt">Optional</span></div>
+          <div class="mini-actions">
+            <label class="mini-btn" style="cursor:pointer;">
+              Upload .xml/.txt
+              <input type="file" id="pytestFileInput" accept=".xml,.txt,.log" hidden />
+            </label>
+            <button class="mini-btn" id="clearPytestBtn">Clear</button>
+          </div>
+        </div>
+        <textarea
+          id="pytestInput"
+          class="paste-box"
+          placeholder="Paste pytest terminal output or JUnit XML results here..."
+        ></textarea>
+        <div class="meta-line">
+          <span id="pytestStats">0 lines · 0 chars</span>
+          <span>Correlates test failures with logs</span>
+        </div>
+      </div>
+
+      <button class="btn-primary" id="analyzeBtn">
+        <span>Analyze Root Cause</span>
+      </button>
+    </aside>
+
+    <section class="chat-pane">
+      <div class="messages" id="messages">
+        <div class="welcome" id="welcomeBox">
+          <h2>Paste Logs &amp; Pytest Report to Diagnose</h2>
+          <p>
+            This assistant is strictly scoped to <strong>router logs</strong> and <strong>pytest reports</strong>.
+            Paste your logs on the left (or upload <code>.log</code> / <code>.xml</code> files), then click
+            <strong>Analyze Root Cause</strong> or choose a quick prompt below.
+          </p>
+          <div class="chips">
+            <button class="chip" data-prompt="Analyze all pasted logs and pytest results. Identify the exact root cause, affected routers/interfaces, and give exact CLI fix commands.">Find Root Cause &amp; Fix</button>
+            <button class="chip" data-prompt="Cross-check IP addresses, subnet masks, routing tables, and neighbor states across all routers to find any mismatch.">Check Subnets &amp; Neighbors</button>
+            <button class="chip" data-prompt="Summarize which pytest tests failed and map each failure to the exact log or config line responsible.">Map Pytest Failures</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="composer">
+        <textarea
+          id="followUpInput"
+          placeholder="Ask a follow-up question about these logs (e.g. 'Give me only PE1 fix commands')..."
+        ></textarea>
+        <button class="send-btn" id="sendBtn">Send</button>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    const logsInput = document.getElementById("logsInput");
+    const pytestInput = document.getElementById("pytestInput");
+    const logsStats = document.getElementById("logsStats");
+    const pytestStats = document.getElementById("pytestStats");
+    const logFileInput = document.getElementById("logFileInput");
+    const pytestFileInput = document.getElementById("pytestFileInput");
+    const clearLogsBtn = document.getElementById("clearLogsBtn");
+    const clearPytestBtn = document.getElementById("clearPytestBtn");
+    const analyzeBtn = document.getElementById("analyzeBtn");
+    const sendBtn = document.getElementById("sendBtn");
+    const newChatBtn = document.getElementById("newChatBtn");
+    const followUpInput = document.getElementById("followUpInput");
+    const messagesEl = document.getElementById("messages");
+    const welcomeBox = document.getElementById("welcomeBox");
+    const modelSelect = document.getElementById("modelSelect");
+    const statusDot = document.getElementById("statusDot");
+    const statusText = document.getElementById("statusText");
+
+    let chatHistory = [];
+    let busy = false;
+
+    function updateStats(textarea, label) {
+      const text = textarea.value;
+      const lines = text ? text.split(/\r?\n/).length : 0;
+      label.textContent = `${lines.toLocaleString()} lines · ${text.length.toLocaleString()} chars`;
+    }
+
+    logsInput.addEventListener("input", () => updateStats(logsInput, logsStats));
+    pytestInput.addEventListener("input", () => updateStats(pytestInput, pytestStats));
+
+    clearLogsBtn.addEventListener("click", () => {
+      logsInput.value = "";
+      updateStats(logsInput, logsStats);
+    });
+
+    clearPytestBtn.addEventListener("click", () => {
+      pytestInput.value = "";
+      updateStats(pytestInput, pytestStats);
+    });
+
+    logFileInput.addEventListener("change", async (e) => {
+      const files = Array.from(e.target.files || []);
+      if (!files.length) return;
+      const parts = await Promise.all(files.map(async (f) => `/* File: ${f.name} */\n` + await f.text()));
+      logsInput.value = (logsInput.value.trim() ? logsInput.value.trim() + "\n\n" : "") + parts.join("\n\n");
+      updateStats(logsInput, logsStats);
+      logFileInput.value = "";
+    });
+
+    pytestFileInput.addEventListener("change", async (e) => {
+      const file = (e.target.files || [])[0];
+      if (!file) return;
+      pytestInput.value = await file.text();
+      updateStats(pytestInput, pytestStats);
+      pytestFileInput.value = "";
+    });
+
+    function escapeHtml(str) {
+      return str
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;");
+    }
+
+    function renderMarkdown(md) {
+      const codeBlocks = [];
+      let text = md.replace(/```(\w*)\n([\s\S]*?)```/g, (_, lang, code) => {
+        const idx = codeBlocks.length;
+        codeBlocks.push({ lang: lang || "text", code: code.replace(/\n$/, "") });
+        return `@@CODEBLOCK_${idx}@@`;
+      });
+
+      const lines = text.split(/\r?\n/);
+      let html = "";
+      let inList = false;
+      let inTable = false;
+      let tableHeaderDone = false;
+
+      const formatInline = (s) =>
+        escapeHtml(s)
+          .replace(/`([^`]+)`/g, "<code>$1</code>")
+          .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
+          .replace(/\*([^*]+)\*/g, "<em>$1</em>");
+
+      for (let i = 0; i < lines.length; i++) {
+        const line = lines[i];
+        const trimmed = line.trim();
+
+        if (/^@@CODEBLOCK_(\d+)@@$/.test(trimmed)) {
+          if (inList) { html += "</ul>"; inList = false; }
+          if (inTable) { html += "</tbody></table>"; inTable = false; tableHeaderDone = false; }
+          const idx = Number(trimmed.match(/^@@CODEBLOCK_(\d+)@@$/)[1]);
+          const blk = codeBlocks[idx];
+          html += `
+            <div class="code-wrap">
+              <div class="code-top">
+                <span>${escapeHtml(blk.lang)}</span>
+                <button class="copy-btn" data-copy-idx="${idx}">Copy</button>
+              </div>
+              <pre>${escapeHtml(blk.code)}</pre>
+            </div>`;
+          continue;
+        }
+
+        if (trimmed.startsWith("|") && trimmed.endsWith("|")) {
+          if (inList) { html += "</ul>"; inList = false; }
+          const cells = trimmed.slice(1, -1).split("|").map((c) => c.trim());
+          if (cells.every((c) => /^:?-{2,}:?$/.test(c))) {
+            continue;
+          }
+          if (!inTable) {
+            html += "<table><thead><tr>" + cells.map((c) => `<th>${formatInline(c)}</th>`).join("") + "</tr></thead><tbody>";
+            inTable = true;
+            tableHeaderDone = true;
+          } else {
+            html += "<tr>" + cells.map((c) => `<td>${formatInline(c)}</td>`).join("") + "</tr>";
+          }
+          continue;
+        } else if (inTable) {
+          html += "</tbody></table>";
+          inTable = false;
+          tableHeaderDone = false;
+        }
+
+        if (/^#{1,3}\s+/.test(trimmed)) {
+          if (inList) { html += "</ul>"; inList = false; }
+          const level = trimmed.match(/^(#{1,3})/)[1].length;
+          const content = trimmed.replace(/^#{1,3}\s+/, "");
+          html += `<h${level}>${formatInline(content)}</h${level}>`;
+        } else if (/^[-*]\s+/.test(trimmed) || /^\d+\.\s+/.test(trimmed)) {
+          if (!inList) { html += "<ul>"; inList = true; }
+          const item = trimmed.replace(/^([-*]|\d+\.)\s+/, "");
+          html += `<li>${formatInline(item)}</li>`;
+        } else if (!trimmed) {
+          if (inList) { html += "</ul>"; inList = false; }
+        } else {
+          if (inList) { html += "</ul>"; inList = false; }
+          html += `<p>${formatInline(trimmed)}</p>`;
+        }
+      }
+
+      if (inList) html += "</ul>";
+      if (inTable) html += "</tbody></table>";
+
+      const container = document.createElement("div");
+      container.innerHTML = html;
+      container.querySelectorAll("[data-copy-idx]").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          const code = codeBlocks[Number(btn.dataset.copyIdx)].code;
+          await navigator.clipboard.writeText(code);
+          btn.textContent = "Copied!";
+          setTimeout(() => (btn.textContent = "Copy"), 1200);
+        });
+      });
+      return container;
+    }
+
+    function appendMessage(role, content, isError = false) {
+      if (welcomeBox) welcomeBox.style.display = "none";
+      const wrap = document.createElement("div");
+      wrap.className = `msg ${role}` + (isError ? " error" : "");
+      const roleLabel = document.createElement("div");
+      roleLabel.className = "msg-role";
+      roleLabel.textContent = role === "user" ? "You" : (isError ? "Error" : "LogRCA AI");
+
+      const bubble = document.createElement("div");
+      bubble.className = "bubble";
+      if (role === "assistant" && !isError) {
+        bubble.appendChild(renderMarkdown(content));
+      } else {
+        bubble.textContent = content;
+      }
+
+      wrap.appendChild(roleLabel);
+      wrap.appendChild(bubble);
+      messagesEl.appendChild(wrap);
+      messagesEl.scrollTop = messagesEl.scrollHeight;
+    }
+
+    function setBusy(state, text) {
+      busy = state;
+      analyzeBtn.disabled = state;
+      sendBtn.disabled = state;
+      statusDot.className = "dot" + (state ? " busy" : "");
+      statusText.textContent = text;
+    }
+
+    async function runAnalysis(userPrompt) {
+      if (busy) return;
+      if (!logsInput.value.trim() && !pytestInput.value.trim()) {
+        appendMessage("assistant", "Please paste router logs and/or a pytest report on the left first.", true);
+        return;
+      }
+
+      const prompt = userPrompt.trim();
+      if (!prompt) return;
+
+      appendMessage("user", prompt);
+      chatHistory.push({ role: "user", content: prompt });
+      setBusy(true, "Analyzing logs...");
+
+      try {
+        const res = await fetch("/api/analyze", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            model: modelSelect.value,
+            logs: logsInput.value,
+            pytest_report: pytestInput.value,
+            messages: chatHistory,
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          chatHistory.pop();
+          appendMessage("assistant", data.error || "Request failed.", true);
+          return;
+        }
+        chatHistory.push({ role: "assistant", content: data.reply });
+        appendMessage("assistant", data.reply);
+      } catch (err) {
+        chatHistory.pop();
+        appendMessage("assistant", `Connection error: ${err.message}`, true);
+      } finally {
+        setBusy(false, "Ready");
+      }
+    }
+
+    analyzeBtn.addEventListener("click", () => {
+      runAnalysis(
+        "Analyze the pasted router logs and pytest report. Provide a clear summary, root cause analysis, evidence, exact CLI fix commands, and verification steps."
+      );
+    });
+
+    sendBtn.addEventListener("click", () => {
+      const q = followUpInput.value;
+      if (!q.trim()) return;
+      followUpInput.value = "";
+      runAnalysis(q);
+    });
+
+    followUpInput.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && !e.shiftKey) {
+        e.preventDefault();
+        sendBtn.click();
+      }
+    });
+
+    document.querySelectorAll(".chip").forEach((chip) => {
+      chip.addEventListener("click", () => runAnalysis(chip.dataset.prompt));
+    });
+
+    newChatBtn.addEventListener("click", () => {
+      chatHistory = [];
+      messagesEl.innerHTML = "";
+      messagesEl.appendChild(welcomeBox);
+      welcomeBox.style.display = "block";
+    });
+  </script>
+</body>
+</html>

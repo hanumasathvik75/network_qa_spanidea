@@ -6,3 +6,5 @@ reports/*.xml
 reports/*.pdf
 reports/logs/
 *.log
+.env
+log_rca_chatbot/.env
