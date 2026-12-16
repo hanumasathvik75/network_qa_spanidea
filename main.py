@@ -219,10 +219,10 @@ def main(argv: list[str] | None = None) -> int:
             default=None,
             help="Topology mode (prompts interactively when omitted).",
         )
-        parser.add_argument("--router-count", type=int, default=0, help="Custom router count (2-50).")
+        parser.add_argument("--router-count", type=int, default=-1, help="Custom router count (0-50).")
         parser.add_argument("--prefix-len", type=int, default=0, help="Custom subnet prefix length (30/29/24).")
         parser.add_argument("--pattern", choices=("bus", "star", "mesh"), default="bus")
-        parser.add_argument("--switch-count", type=int, default=1)
+        parser.add_argument("--switch-count", type=int, default=0)
         parser.add_argument("--pc-count", type=int, default=0)
         parser.add_argument("--pc-subnet", default="192.168.100.0/24")
         parser.add_argument("--gateway", default="")
@@ -239,28 +239,35 @@ def main(argv: list[str] | None = None) -> int:
             if sys.stdin.isatty() and not args.project_name and not args.protocol:
                 print("\n=== Select Lab Topology ===")
                 print("  [1] Standard 6-Router Lab (CE1-PE1-P1-P2-PE2-CE2)")
-                print("  [2] Custom Router Lab (2-50 routers, pick exact ethernets)")
+                print("  [2] Custom Lab (Routers / Switches / VPCs, up to 50 nodes)")
                 topo_choice = input("Choose topology [1]: ").strip()
                 topology_mode = "custom-routers" if topo_choice == "2" else "standard"
             else:
                 topology_mode = "standard"
 
         custom_router_count = args.router_count
+        custom_switch_count = args.switch_count
+        custom_vpc_count = args.pc_count
         custom_prefix_len = args.prefix_len or 30
         if topology_mode == "custom-routers":
-            if not custom_router_count:
+            if custom_router_count < 0:
                 while True:
-                    raw_count = input("How many routers (2-50)? [4]: ").strip() or "4"
-                    if raw_count.isdigit() and 2 <= int(raw_count) <= 50:
-                        custom_router_count = int(raw_count)
-                        break
-                    print("Please enter a number between 2 and 50.")
-            if not 2 <= custom_router_count <= 50:
-                raise RuntimeError("Custom router count must be between 2 and 50.")
-            if custom_router_count > 16:
-                print(f"Auto-scaling OcNOS RAM to 768 MB (1 vCPU) per router for {custom_router_count} routers.")
-            elif custom_router_count > 8:
-                print(f"Auto-scaling OcNOS RAM to 1024 MB (1 vCPU) per router for {custom_router_count} routers.")
+                    raw_r = input("Number of routers (R1..Rn) [4]: ").strip() or "4"
+                    raw_s = input("Number of switches (S1..Sn) [0]: ").strip() or "0"
+                    raw_v = input("Number of VPCs (VPC1..VPCn) [0]: ").strip() or "0"
+                    if raw_r.isdigit() and raw_s.isdigit() and raw_v.isdigit():
+                        r_val, s_val, v_val = int(raw_r), int(raw_s), int(raw_v)
+                        if 2 <= (r_val + s_val + v_val) <= 50:
+                            custom_router_count, custom_switch_count, custom_vpc_count = r_val, s_val, v_val
+                            break
+                    print("Total nodes (routers + switches + VPCs) must be between 2 and 50.")
+            total_custom = custom_router_count + custom_switch_count + custom_vpc_count
+            if not 2 <= total_custom <= 50:
+                raise RuntimeError("Total custom nodes (routers + switches + VPCs) must be between 2 and 50.")
+            if total_custom > 16:
+                print(f"Auto-scaling OcNOS RAM to 768 MB (1 vCPU) per node for {total_custom} nodes.")
+            elif total_custom > 8:
+                print(f"Auto-scaling OcNOS RAM to 1024 MB (1 vCPU) per node for {total_custom} nodes.")
             if not args.prefix_len:
                 raw_mask = input("Subnet mask prefix length (30/29/24) [30]: ").strip().lstrip("/") or "30"
                 if raw_mask not in {"30", "29", "24"}:
@@ -408,6 +415,8 @@ def main(argv: list[str] | None = None) -> int:
                 int(config.get("router_ram_mb", 1536)),
                 int(config.get("router_cpus", 2)),
                 int(config.get("router_maxcpus", config.get("router_cpus", 2))),
+                switch_count=custom_switch_count,
+                vpc_count=custom_vpc_count,
             )
             router_names = list(node_map.keys())
             config["custom_router_names"] = router_names

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import time
 import pytest
 
 from network.custom_router_lab import CUSTOM_STATE_FILE
@@ -91,8 +92,11 @@ def test_custom_router_interfaces_up(router: str, gns3_client) -> None:
 def test_custom_protocol_state(router: str, gns3_client) -> None:
     state = _load_state()
     protocol = str(state.get("protocol", "ospf")).casefold()
-    if not state["routers"][router].get("interfaces"):
+    meta = state["routers"][router]
+    if not meta.get("interfaces"):
         pytest.skip(f"{router} has no configured interfaces.")
+    if meta.get("role") == "vpc" or router.startswith("VPC"):
+        pytest.skip(f"{router} is a VPC host (no routing protocol neighbors).")
     console = _open_custom_console(gns3_client, state, router)
     try:
         if protocol == "ospf":
@@ -111,18 +115,31 @@ def test_custom_protocol_state(router: str, gns3_client) -> None:
         console.close()
 
 
+def _assert_ping_zero_loss(console: RouterConsole, source: str, destination: str, target_ip: str) -> None:
+    stats = None
+    output = ""
+    for attempt in range(3):
+        output = console.ping(target_ip)
+        stats = PACKET_STATS.search(output)
+        if stats and int(stats.group(2)) == int(stats.group(1)) and int(stats.group(3)) == 0:
+            return
+        if attempt < 2:
+            time.sleep(3)
+    assert stats, f"{source} ping to {destination} ({target_ip}) produced no packet statistics:\n{output}"
+    assert int(stats.group(3)) == 0, (
+        f"{source} -> {destination} ({target_ip}) had {stats.group(3)}% packet loss "
+        f"({stats.group(2)}/{stats.group(1)} received)"
+    )
+
+
 @pytest.mark.parametrize("source,destination,target_ip", _custom_link_pings())
 def test_custom_direct_link_ping(source: str, destination: str, target_ip: str, gns3_client) -> None:
     state = _load_state()
     console = _open_custom_console(gns3_client, state, source)
     try:
-        output = console.ping(target_ip)
+        _assert_ping_zero_loss(console, source, destination, target_ip)
     finally:
         console.close()
-
-    stats = PACKET_STATS.search(output)
-    assert stats, f"{source} ping to {destination} ({target_ip}) produced no packet statistics"
-    assert int(stats.group("loss")) == 0, f"{source} -> {destination} ({target_ip}) had packet loss"
 
 
 @pytest.mark.parametrize("source,destination,target_ip", _custom_e2e_pings())
@@ -130,10 +147,6 @@ def test_custom_end_to_end_ping(source: str, destination: str, target_ip: str, g
     state = _load_state()
     console = _open_custom_console(gns3_client, state, source)
     try:
-        output = console.ping(target_ip)
+        _assert_ping_zero_loss(console, source, destination, target_ip)
     finally:
         console.close()
-
-    stats = PACKET_STATS.search(output)
-    assert stats, f"{source} e2e ping to {destination} ({target_ip}) produced no packet statistics"
-    assert int(stats.group("loss")) == 0, f"{source} -> {destination} ({target_ip}) had packet loss"

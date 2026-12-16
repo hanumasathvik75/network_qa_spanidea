@@ -102,9 +102,11 @@ PROJECT_NAME=${PROJECT_NAME:-$PROJECT_DEFAULT}
 
 TOPOLOGY_MODE=standard
 CUSTOM_ROUTER_COUNT=4
+SWITCH_COUNT=0
+PC_COUNT=0
 CUSTOM_PREFIX_LEN=30
 while :; do
-  printf 'Topology type: [1] Standard 6-Router (default)  [2] Custom Router Lab (2-50 routers): '
+  printf 'Topology type: [1] Standard 6-Router (default)  [2] Custom Lab (Routers / Switches / VPCs): '
   IFS= read -r TOPOLOGY_CHOICE
   TOPOLOGY_CHOICE=${TOPOLOGY_CHOICE:-1}
   case "$TOPOLOGY_CHOICE" in
@@ -114,21 +116,58 @@ while :; do
     2)
       TOPOLOGY_MODE=custom-routers
       while :; do
-        printf 'How many routers (2-50)? [4]: '
+        printf 'Number of routers (R1..Rn, 0-50) [4]: '
         IFS= read -r CUSTOM_ROUTER_COUNT
         CUSTOM_ROUTER_COUNT=${CUSTOM_ROUTER_COUNT:-4}
         case "$CUSTOM_ROUTER_COUNT" in
           ''|*[!0-9]*)
-            printf 'Enter a number between 2 and 50.\n' >&2
+            printf 'Enter a number between 0 and 50.\n' >&2
             ;;
           *)
-            if [ "$CUSTOM_ROUTER_COUNT" -ge 2 ] && [ "$CUSTOM_ROUTER_COUNT" -le 50 ]; then
+            if [ "$CUSTOM_ROUTER_COUNT" -ge 0 ] && [ "$CUSTOM_ROUTER_COUNT" -le 50 ]; then
               break
             fi
-            printf 'Enter a number between 2 and 50.\n' >&2
+            printf 'Enter a number between 0 and 50.\n' >&2
             ;;
         esac
       done
+      while :; do
+        printf 'Number of switches (S1..Sn, 0-20) [0]: '
+        IFS= read -r SWITCH_COUNT
+        SWITCH_COUNT=${SWITCH_COUNT:-0}
+        case "$SWITCH_COUNT" in
+          ''|*[!0-9]*)
+            printf 'Enter a number between 0 and 20.\n' >&2
+            ;;
+          *)
+            if [ "$SWITCH_COUNT" -ge 0 ] && [ "$SWITCH_COUNT" -le 20 ]; then
+              break
+            fi
+            printf 'Enter a number between 0 and 20.\n' >&2
+            ;;
+        esac
+      done
+      while :; do
+        printf 'Number of VPCs (VPC1..VPCn, 0-20) [0]: '
+        IFS= read -r PC_COUNT
+        PC_COUNT=${PC_COUNT:-0}
+        case "$PC_COUNT" in
+          ''|*[!0-9]*)
+            printf 'Enter a number between 0 and 20.\n' >&2
+            ;;
+          *)
+            if [ "$PC_COUNT" -ge 0 ] && [ "$PC_COUNT" -le 20 ]; then
+              break
+            fi
+            printf 'Enter a number between 0 and 20.\n' >&2
+            ;;
+        esac
+      done
+      TOTAL_NODES=$((CUSTOM_ROUTER_COUNT + SWITCH_COUNT + PC_COUNT))
+      if [ "$TOTAL_NODES" -lt 2 ] || [ "$TOTAL_NODES" -gt 50 ]; then
+        printf 'Total nodes (routers + switches + VPCs) must be between 2 and 50.\n' >&2
+        continue
+      fi
       while :; do
         printf 'Subnet mask prefix length (30/29/24) [30]: '
         IFS= read -r CUSTOM_PREFIX_LEN
@@ -214,7 +253,7 @@ if [ ! -x "$PYTHON" ]; then
 fi
 printf '\nLaunching %s topology in project %s.\n' "${TOPOLOGY_MODE}" "$PROJECT_NAME"
 if [ "$TOPOLOGY_MODE" = "custom-routers" ]; then
-  PYTHONUNBUFFERED=1 "$PYTHON" -m network.main --project-name "$PROJECT_NAME" --template-name "$TEMPLATE_NAME" --protocol "$ROUTING_PROTOCOL" --topology custom-routers --router-count "$CUSTOM_ROUTER_COUNT" --prefix-len "$CUSTOM_PREFIX_LEN"
+  PYTHONUNBUFFERED=1 "$PYTHON" -m network.main --project-name "$PROJECT_NAME" --template-name "$TEMPLATE_NAME" --protocol "$ROUTING_PROTOCOL" --topology custom-routers --router-count "$CUSTOM_ROUTER_COUNT" --switch-count "$SWITCH_COUNT" --pc-count "$PC_COUNT" --prefix-len "$CUSTOM_PREFIX_LEN"
 else
   PYTHONUNBUFFERED=1 "$PYTHON" -m network.main --project-name "$PROJECT_NAME" --template-name "$TEMPLATE_NAME" --protocol "$ROUTING_PROTOCOL" --topology "$TOPOLOGY_MODE"
 fi

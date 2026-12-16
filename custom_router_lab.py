@@ -21,12 +21,13 @@ CUSTOM_STATE_FILE = Path(__file__).resolve().parent / "custom_lab_state.json"
 CUSTOM_PROTOCOLS = ("ospf", "rip", "isis", "bgp", "static")
 VALID_INTERFACES = tuple(f"eth{i}" for i in range(8))
 
+NODE_TOKEN = r"(?:R|S|VPC)\d+"
 LINK_RE = re.compile(
-    r"^\s*(R\d+)\s*[:\s]\s*(eth[0-7])\s*(?:-|-->|<->|--|,|\s)\s*(R\d+)\s*[:\s]\s*(eth[0-7])\s*$",
+    rf"^\s*({NODE_TOKEN})\s*[:\s]\s*(eth[0-7])\s*(?:-|-->|<->|--|,|\s)\s*({NODE_TOKEN})\s*[:\s]\s*(eth[0-7])\s*$",
     re.IGNORECASE,
 )
 SHORT_LINK_RE = re.compile(
-    r"^\s*(R\d+)\s*(?:-|-->|<->|--|\s)\s*(R\d+)\s*$",
+    rf"^\s*({NODE_TOKEN})\s*(?:-|-->|<->|--|\s)\s*({NODE_TOKEN})\s*$",
     re.IGNORECASE,
 )
 
@@ -133,9 +134,9 @@ def prompt_custom_links_loop(
     used_ports: set[tuple[str, str]] = set()
 
     print("\n=== Custom Topology Link Builder ===")
-    print(f"Routers placed in GNS3: {', '.join(router_names)}")
-    print("Just type router pairs like:  R1-R2   (or multiple: R1-R2, R2-R3, R1-R3)")
-    print("Free eth0..eth7 ports are picked automatically (or specify e.g. R1 eth0 - R2 eth1).")
+    print(f"Nodes placed in GNS3: {', '.join(router_names)}")
+    print("Type node pairs like:  R1-R2, S1-R1, VPC1-S1  (comma-separated or one per line)")
+    print("Free eth0..eth7 ports are picked automatically (or specify e.g. S1 eth0 - R1 eth1).")
     print("Each link appears in GNS3 immediately. Commands: 'list', 'undo', 'done'\n")
 
     while True:
@@ -332,6 +333,19 @@ def launch_custom_protocol_popup() -> str:
     return selected if selected in CUSTOM_PROTOCOLS else "ospf"
 
 
+def build_custom_node_names(
+    router_count: int,
+    switch_count: int = 0,
+    vpc_count: int = 0,
+) -> list[str]:
+    """Build ordered node names: R1..Rr, S1..Ss, VPC1..VPCp."""
+    return (
+        [f"R{i}" for i in range(1, router_count + 1)]
+        + [f"S{i}" for i in range(1, switch_count + 1)]
+        + [f"VPC{i}" for i in range(1, vpc_count + 1)]
+    )
+
+
 def ensure_custom_router_nodes(
     client,
     project_id: str,
@@ -341,16 +355,20 @@ def ensure_custom_router_nodes(
     ram_mb: int,
     cpus: int,
     maxcpus: int,
+    switch_count: int = 0,
+    vpc_count: int = 0,
 ) -> dict[str, dict]:
-    """Create or reuse R1..RN OcNOS routers cleanly positioned on the GNS3 canvas."""
-    if not 2 <= router_count <= 50:
-        raise RuntimeError("Custom router count must be between 2 and 50.")
+    """Create or reuse R1..Rr, S1..Ss, VPC1..VPCp OcNOS nodes cleanly positioned on the GNS3 canvas."""
+    node_names = build_custom_node_names(router_count, switch_count, vpc_count)
+    total_count = len(node_names)
+    if not 2 <= total_count <= 50:
+        raise RuntimeError("Total custom nodes (routers + switches + VPCs) must be between 2 and 50.")
 
-    if router_count > 16:
+    if total_count > 16:
         ram_mb = min(ram_mb, 768)
         cpus = 1
         maxcpus = 1
-    elif router_count > 8:
+    elif total_count > 8:
         ram_mb = min(ram_mb, 1024)
         cpus = 1
         maxcpus = 1
@@ -367,10 +385,9 @@ def ensure_custom_router_nodes(
         if node.get("name")
     }
 
-    router_names = [f"R{i}" for i in range(1, router_count + 1)]
     node_map: dict[str, dict] = {}
-    cols = 5 if router_count > 9 else 3
-    for idx, name in enumerate(router_names):
+    cols = 5 if total_count > 9 else 3
+    for idx, name in enumerate(node_names):
         col = idx % cols
         row = idx // cols
         x = -420 + col * 360
@@ -503,7 +520,9 @@ def allocate_custom_addressing(
 
     routers_meta: dict[str, dict] = {}
     for idx, r in enumerate(router_names, start=1):
+        role = "vpc" if r.startswith("VPC") else ("switch" if r.startswith("S") else "router")
         routers_meta[r] = {
+            "role": role,
             "router_id": f"{idx}.{idx}.{idx}.{idx}",
             "isis_net": f"49.0001.0000.0000.{idx:04d}.00",
             "bgp_asn": 65000 + idx,
@@ -574,6 +593,7 @@ def build_custom_router_configs(
     configs: dict[str, list[str]] = {}
     for router in router_names:
         meta = routers_meta[router]
+        role = meta.get("role", "vpc" if router.startswith("VPC") else "router")
         if_map: dict[str, str] = meta["interfaces"]
         local_nets = [
             link["network"] for link in link_records if link["r1"] == router or link["r2"] == router
@@ -585,7 +605,7 @@ def build_custom_router_configs(
             "no router rip",
             "no router isis LAB",
         ]
-        if proto != "bgp":
+        if proto != "bgp" or role == "vpc":
             cmds.append(f"no router bgp {meta['bgp_asn']}")
 
         for if_name, ip_cidr in sorted(if_map.items()):
@@ -595,11 +615,20 @@ def build_custom_router_configs(
                     f"ip address {ip_cidr}",
                 ]
             )
-            if proto == "isis":
+            if proto == "isis" and role != "vpc":
                 cmds.append("ip router isis LAB")
             cmds.extend(["no shutdown", "exit"])
 
-        if proto == "ospf":
+        if role == "vpc":
+            # VPC host uses a default gateway toward its connected router/switch peer.
+            for link in link_records:
+                if link["r1"] == router:
+                    cmds.append(f"ip route 0.0.0.0/0 {link['ip2']}")
+                    break
+                if link["r2"] == router:
+                    cmds.append(f"ip route 0.0.0.0/0 {link['ip1']}")
+                    break
+        elif proto == "ospf":
             cmds.extend(
                 [
                     "router ospf 1",
@@ -634,11 +663,15 @@ def build_custom_router_configs(
             )
             for link in link_records:
                 if link["r1"] == router:
-                    peer_asn = routers_meta[link["r2"]]["bgp_asn"]
-                    cmds.append(f"neighbor {link['ip2']} remote-as {peer_asn}")
+                    peer = link["r2"]
+                    if not peer.startswith("VPC"):
+                        peer_asn = routers_meta[peer]["bgp_asn"]
+                        cmds.append(f"neighbor {link['ip2']} remote-as {peer_asn}")
                 elif link["r2"] == router:
-                    peer_asn = routers_meta[link["r1"]]["bgp_asn"]
-                    cmds.append(f"neighbor {link['ip1']} remote-as {peer_asn}")
+                    peer = link["r1"]
+                    if not peer.startswith("VPC"):
+                        peer_asn = routers_meta[peer]["bgp_asn"]
+                        cmds.append(f"neighbor {link['ip1']} remote-as {peer_asn}")
             cmds.append("exit")
         elif proto == "static":
             for net, next_hop in static_routes.get(router, []):
