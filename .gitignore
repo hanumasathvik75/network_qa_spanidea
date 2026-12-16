@@ -8,3 +8,4 @@ reports/logs/
 *.log
 .env
 log_rca_chatbot/.env
+custom_lab_state.json

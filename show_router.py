@@ -27,10 +27,19 @@ ROUTER_ALIASES.update({f"r{index}": name for index, name in enumerate(ROUTER_NAM
 ROUTER_ALIASES.update({name.casefold(): name for name in ROUTER_NAMES})
 
 
-def resolve_router_name(raw: str) -> str | None:
+def _active_router_names(config: dict | None = None) -> tuple[str, ...]:
+    if config and config.get("custom_router_names"):
+        return tuple(str(name) for name in config["custom_router_names"])
+    return ROUTER_NAMES
+
+
+def resolve_router_name(raw: str, router_names: tuple[str, ...] = ROUTER_NAMES) -> str | None:
     """Resolve user input like '1', 'r1', 'router 1', or 'CE1' to a router name."""
     cleaned = re.sub(r"^\s*router\s+", "", raw.strip(), flags=re.IGNORECASE).casefold()
-    return ROUTER_ALIASES.get(cleaned)
+    aliases = {str(i): name for i, name in enumerate(router_names, start=1)}
+    aliases.update({f"r{i}": name for i, name in enumerate(router_names, start=1)})
+    aliases.update({name.casefold(): name for name in router_names})
+    return aliases.get(cleaned)
 
 
 def _protocol_commands(protocol: str) -> tuple[str, ...]:
@@ -72,11 +81,15 @@ def fetch_router_snapshot(verifier: NetworkVerifier, router: str, protocol: str)
     return "\n".join(sections) + "\n"
 
 
-def fetch_all_routers_snapshot(verifier: NetworkVerifier, protocol: str) -> str:
-    """Fetch full configuration, routes, and neighbors for all six routers."""
+def fetch_all_routers_snapshot(
+    verifier: NetworkVerifier,
+    protocol: str,
+    router_names: tuple[str, ...] = ROUTER_NAMES,
+) -> str:
+    """Fetch full configuration, routes, and neighbors for all active routers."""
     return "\n\n".join(
         fetch_router_snapshot(verifier, name, protocol).rstrip()
-        for name in ROUTER_NAMES
+        for name in router_names
     ) + "\n"
 
 
@@ -109,13 +122,14 @@ def fetch_router_logs(verifier: NetworkVerifier, router: str, protocol: str = ""
 
 
 def collect_all_router_logs(client: GNS3Client, config: dict) -> dict[str, Path]:
-    """Collect logs from all six routers and save them under reports/logs/."""
+    """Collect logs from all active routers and save them under reports/logs/."""
     verifier = NetworkVerifier(client, config)
     protocol = str(config.get("routing_protocol", ""))
+    router_names = _active_router_names(config)
     logs_dir = Path(__file__).resolve().parent / "reports" / "logs"
     logs_dir.mkdir(parents=True, exist_ok=True)
     saved: dict[str, Path] = {}
-    for name in ROUTER_NAMES:
+    for name in router_names:
         out_path = logs_dir / f"{name}.log"
         try:
             content = fetch_router_logs(verifier, name, protocol)
@@ -168,25 +182,39 @@ def _open_viewer_window(title: str, snapshot_path: Path, pid_path: Path) -> bool
 
 
 def interactive_inspect_loop(client: GNS3Client, config: dict, protocol: str) -> None:
-    """Prompt the user to inspect router(s) (1-6, 8=all) or run pytest (7)."""
+    """Prompt the user to inspect router(s) (1-N, A=all) or run pytest (P)."""
     verifier = NetworkVerifier(client, config)
+    router_names = _active_router_names(config)
+    n_count = len(router_names)
     view_dir = Path(tempfile.mkdtemp(prefix="ocnos_view_"))
     prev_pid_path: Path | None = None
 
     try:
         while True:
             print("\n=== GNS3 Router Inspector ===")
-            print("  [1] CE1   [2] PE1   [3] P1   [4] P2   [5] PE2   [6] CE2")
-            print("  [7] Run pytest")
-            print("  [8] Show every router configuration")
-            choice = input("\nDo you want to inspect routers? Choose 1-6, 7 (pytest), or 8 (all): ").strip()
+            menu_items = "   ".join(f"[{i}] {name}" for i, name in enumerate(router_names, start=1))
+            print(f"  {menu_items}")
+            if n_count == 6 and router_names == ROUTER_NAMES:
+                print("  [7] Run pytest")
+                print("  [8] Show every router configuration")
+                prompt_text = "\nDo you want to inspect routers? Choose 1-6, 7 (pytest), or 8 (all): "
+                pytest_keys = {"7"}
+                all_keys = {"8", "all"}
+            else:
+                print("  [P] Run pytest")
+                print("  [A] Show every router configuration")
+                prompt_text = f"\nDo you want to inspect routers? Choose 1-{n_count}, P (pytest), or A (all): "
+                pytest_keys = {"p"}
+                all_keys = {"a", "all"}
 
-            if not choice or choice in {"7"} or choice.casefold() in {"done", "exit", "q", "quit", "pytest"}:
+            choice = input(prompt_text).strip()
+
+            if not choice or choice.casefold() in pytest_keys | {"done", "exit", "q", "quit", "pytest"}:
                 break
 
-            if choice == "8" or choice.casefold() == "all":
-                print("Fetching configurations, routes, and neighbors for all 6 routers...")
-                snapshot = fetch_all_routers_snapshot(verifier, protocol)
+            if choice.casefold() in all_keys:
+                print(f"Fetching configurations, routes, and neighbors for all {n_count} routers...")
+                snapshot = fetch_all_routers_snapshot(verifier, protocol, router_names)
                 _close_viewer_window(prev_pid_path)
                 prev_pid_path = None
                 snapshot_path = view_dir / "ALL_ROUTERS.txt"
@@ -194,14 +222,14 @@ def interactive_inspect_loop(client: GNS3Client, config: dict, protocol: str) ->
                 snapshot_path.write_text(snapshot, encoding="utf-8")
                 if _open_viewer_window("OcNOS - All Router Configurations", snapshot_path, pid_path):
                     prev_pid_path = pid_path
-                    print("Opened window with all 6 router configurations.")
+                    print(f"Opened window with all {n_count} router configurations.")
                 else:
                     print(snapshot)
                 continue
 
-            router = resolve_router_name(choice)
+            router = resolve_router_name(choice, router_names)
             if not router:
-                print(f"Invalid choice {choice!r}. Enter 1-6, 7 (pytest), or 8 (all).")
+                print(f"Invalid choice {choice!r}.")
                 continue
 
             print(f"Fetching live configuration, routes, and neighbors from {router}...")
@@ -266,7 +294,9 @@ def launch_inspector_popup(client: GNS3Client, config: dict, protocol: str) -> N
 
 def interactive_log_viewer_loop(client: GNS3Client, config: dict) -> None:
     """Collect all router logs into reports/logs/ and let the user view any router's logs."""
-    print("Collecting logs from all 6 routers into reports/logs/...")
+    router_names = _active_router_names(config)
+    n_count = len(router_names)
+    print(f"Collecting logs from all {n_count} routers into reports/logs/...")
     saved_logs = collect_all_router_logs(client, config)
     view_dir = Path(tempfile.mkdtemp(prefix="ocnos_logview_"))
     prev_pid_path: Path | None = None
@@ -274,18 +304,20 @@ def interactive_log_viewer_loop(client: GNS3Client, config: dict) -> None:
     try:
         while True:
             print("\n=== GNS3 Router Log Viewer (saved in reports/logs/) ===")
-            print("  [1] CE1   [2] PE1   [3] P1   [4] P2   [5] PE2   [6] CE2")
-            print("  [8] Show all router logs")
+            menu_items = "   ".join(f"[{i}] {name}" for i, name in enumerate(router_names, start=1))
+            print(f"  {menu_items}")
+            all_key = "8" if (n_count == 6 and router_names == ROUTER_NAMES) else "a"
+            print(f"  [{all_key.upper()}] Show all router logs")
             print("  [Enter/done] Finish and close")
-            choice = input("\nSelect router to view logs (1-6, 8=all, Enter=done): ").strip()
+            choice = input(f"\nSelect router to view logs (1-{n_count}, {all_key.upper()}=all, Enter=done): ").strip()
 
             if not choice or choice.casefold() in {"done", "exit", "q", "quit"}:
                 break
 
-            if choice == "8" or choice.casefold() == "all":
+            if choice.casefold() in {all_key, "all"}:
                 combined = "\n\n".join(
                     saved_logs[name].read_text(encoding="utf-8").rstrip()
-                    for name in ROUTER_NAMES
+                    for name in router_names
                 ) + "\n"
                 _close_viewer_window(prev_pid_path)
                 prev_pid_path = None
@@ -294,14 +326,14 @@ def interactive_log_viewer_loop(client: GNS3Client, config: dict) -> None:
                 all_path.write_text(combined, encoding="utf-8")
                 if _open_viewer_window("OcNOS - All Router Logs", all_path, pid_path):
                     prev_pid_path = pid_path
-                    print("Opened window with all 6 router logs.")
+                    print(f"Opened window with all {n_count} router logs.")
                 else:
                     print(combined)
                 continue
 
-            router = resolve_router_name(choice)
+            router = resolve_router_name(choice, router_names)
             if not router:
-                print(f"Invalid choice {choice!r}. Enter 1-6, 8 (all), or press Enter.")
+                print(f"Invalid choice {choice!r}. Enter 1-{n_count}, {all_key.upper()} (all), or press Enter.")
                 continue
 
             _close_viewer_window(prev_pid_path)

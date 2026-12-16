@@ -20,6 +20,17 @@ import requests
 from .api.client import GNS3Client
 from .addressing import ADDRESS_FILE, DEFAULTS, save_interface_addresses, validate_interface_addresses
 from .config import load_config, save_config
+from .custom_router_lab import (
+    CUSTOM_PROTOCOLS,
+    allocate_custom_addressing,
+    build_custom_router_configs,
+    create_custom_links,
+    ensure_custom_router_nodes,
+    launch_custom_links_popup,
+    launch_custom_protocol_popup,
+    launch_custom_summary_popup,
+    save_custom_lab_state,
+)
 from .managers.custom_topology_manager import CustomTopologyManager
 from .managers.project_manager import ProjectManager
 from .managers.router_config_manager import RouterConfigManager
@@ -84,6 +95,114 @@ def wait_for_controller(client, timeout: float = 60) -> dict:
     )
 
 
+def _run_pytest_and_logs(
+    client: GNS3Client,
+    config: dict,
+    protocol: str,
+    test_target: str,
+    report_prefix: str,
+    configured_at: float,
+) -> int:
+    """Wait for convergence, run pytest + PDF report, and launch the log viewer."""
+    if protocol in {"ospf", "rip", "bgp", "isis"}:
+        remaining_wait = 60.0 - (time.monotonic() - configured_at)
+        if remaining_wait > 0:
+            wait_secs = int(remaining_wait) + 1
+            print(f"\nWaiting {wait_secs}s for {protocol.upper()} route convergence before pytest...")
+            time.sleep(remaining_wait)
+
+    network_dir = Path(__file__).resolve().parent
+    repo_parent = str(network_dir.parent)
+    xml_path = network_dir / "reports" / f"{report_prefix}-results.xml"
+    pdf_path = network_dir / "reports" / f"{report_prefix}-results.pdf"
+    xml_path.parent.mkdir(parents=True, exist_ok=True)
+
+    pytest_bin = shutil.which("pytest")
+    pytest_part = (
+        f"{shlex.quote(pytest_bin)} {shlex.quote(test_target)} -v --junitxml={shlex.quote(str(xml_path))}"
+        if pytest_bin
+        else f"{shlex.quote(sys.executable)} -m pytest {shlex.quote(test_target)} -v --junitxml={shlex.quote(str(xml_path))}"
+    )
+    report_part = (
+        f"{shlex.quote(sys.executable)} -m network.generate_report "
+        f"{shlex.quote(str(xml_path))} {shlex.quote(str(pdf_path))} --protocol {shlex.quote(protocol)}"
+    )
+    existing_pp = os.environ.get("PYTHONPATH", "")
+    pythonpath = f"{repo_parent}:{existing_pp}" if existing_pp else repo_parent
+
+    terminal = shutil.which("gnome-terminal") if os.environ.get("DISPLAY") else None
+    if terminal:
+        done_dir = Path(tempfile.mkdtemp(prefix="ocnos_pytest_"))
+        done_file = done_dir / "done"
+        rc_file = done_dir / "rc"
+        shell_cmd = (
+            f"cd {shlex.quote(str(network_dir))} && "
+            f"export PYTHONPATH={shlex.quote(pythonpath)} && "
+            f"{pytest_part}; "
+            f"PY_RC=$?; "
+            f"echo $PY_RC > {shlex.quote(str(rc_file))}; "
+            f"if [ -f {shlex.quote(str(xml_path))} ]; then "
+            f"  echo ''; echo '=== Generating QA PDF Report ==='; "
+            f"  {report_part}; "
+            f"  if command -v xdg-open >/dev/null 2>&1 && [ -f {shlex.quote(str(pdf_path))} ]; then "
+            f"    xdg-open {shlex.quote(str(pdf_path))} >/dev/null 2>&1 & "
+            f"  fi; "
+            f"fi; "
+            f"echo ''; read -p 'Press Enter to close pytest & report window...' _; "
+            f"touch {shlex.quote(str(done_file))}"
+        )
+        print(f"\nOpened Pytest & Report window for {test_target}...")
+        subprocess.Popen(
+            [
+                terminal,
+                "--window",
+                "--geometry=110x30",
+                f"--title=Pytest & Report ({protocol.upper()})",
+                "--",
+                "bash",
+                "-c",
+                shell_cmd,
+            ],
+            start_new_session=True,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        while not done_file.exists():
+            time.sleep(0.25)
+        if sys.stdin.isatty() or os.environ.get("DISPLAY"):
+            launch_log_viewer_popup(client, config)
+        try:
+            return int(rc_file.read_text(encoding="utf-8").strip())
+        except (OSError, ValueError):
+            return 0
+
+    env = os.environ.copy()
+    env["PYTHONPATH"] = pythonpath
+    cmd = (
+        [pytest_bin, test_target, "-v", f"--junitxml={xml_path}"]
+        if pytest_bin
+        else [sys.executable, "-m", "pytest", test_target, "-v", f"--junitxml={xml_path}"]
+    )
+    result = subprocess.run(cmd, cwd=str(network_dir), env=env)
+    if xml_path.is_file():
+        subprocess.run(
+            [
+                sys.executable,
+                "-m",
+                "network.generate_report",
+                str(xml_path),
+                str(pdf_path),
+                "--protocol",
+                protocol,
+            ],
+            cwd=str(network_dir),
+            env=env,
+        )
+    if sys.stdin.isatty() or os.environ.get("DISPLAY"):
+        launch_log_viewer_popup(client, config)
+    return result.returncode
+
+
 def main(argv: list[str] | None = None) -> int:
     logger = get_logger()
     try:
@@ -94,7 +213,14 @@ def main(argv: list[str] | None = None) -> int:
             "--protocol", choices=SUPPORTED_PROTOCOLS,
             help="Protocol config set to apply (defaults to the saved choice or OSPF).",
         )
-        parser.add_argument("--topology", choices=("standard", "custom"), default="standard")
+        parser.add_argument(
+            "--topology",
+            choices=("standard", "custom", "custom-routers"),
+            default=None,
+            help="Topology mode (prompts interactively when omitted).",
+        )
+        parser.add_argument("--router-count", type=int, default=0, help="Custom router count (2-9).")
+        parser.add_argument("--prefix-len", type=int, default=0, help="Custom subnet prefix length (30/29/24).")
         parser.add_argument("--pattern", choices=("bus", "star", "mesh"), default="bus")
         parser.add_argument("--switch-count", type=int, default=1)
         parser.add_argument("--pc-count", type=int, default=0)
@@ -108,14 +234,51 @@ def main(argv: list[str] | None = None) -> int:
             raise RuntimeError(
                 f"Unsupported protocol {protocol!r}; choose one of: {', '.join(SUPPORTED_PROTOCOLS)}."
             )
+        topology_mode = args.topology
+        if topology_mode is None:
+            if sys.stdin.isatty() and not args.project_name and not args.protocol:
+                print("\n=== Select Lab Topology ===")
+                print("  [1] Standard 6-Router Lab (CE1-PE1-P1-P2-PE2-CE2)")
+                print("  [2] Custom Router Lab (2-9 routers, pick exact ethernets)")
+                topo_choice = input("Choose topology [1]: ").strip()
+                topology_mode = "custom-routers" if topo_choice == "2" else "standard"
+            else:
+                topology_mode = "standard"
+
+        custom_router_count = args.router_count
+        custom_prefix_len = args.prefix_len or 30
+        if topology_mode == "custom-routers":
+            if not custom_router_count:
+                while True:
+                    raw_count = input("How many routers (2-9)? [4]: ").strip() or "4"
+                    if raw_count.isdigit() and 2 <= int(raw_count) <= 9:
+                        custom_router_count = int(raw_count)
+                        break
+                    print("Please enter a number between 2 and 9.")
+            if not 2 <= custom_router_count <= 9:
+                raise RuntimeError("Custom router count must be between 2 and 9.")
+            if custom_router_count > 6:
+                print(
+                    f"Note: {custom_router_count} OcNOS VMs need ~{custom_router_count * 1.5:.1f} GB RAM."
+                )
+            if not args.prefix_len:
+                raw_mask = input("Subnet mask prefix length (30/29/24) [30]: ").strip().lstrip("/") or "30"
+                if raw_mask not in {"30", "29", "24"}:
+                    raise RuntimeError("Supported subnet masks: /30, /29, or /24.")
+                custom_prefix_len = int(raw_mask)
+            elif custom_prefix_len not in {30, 29, 24}:
+                raise RuntimeError("Supported subnet masks: /30, /29, or /24.")
+
         config["routing_protocol"] = protocol
         config["router_config_dir"] = f"network/configs/{protocol}"
+        if topology_mode != "custom-routers":
+            config.pop("custom_router_names", None)
         project_name = (args.project_name or input(
             f"GNS3 project name [{config['project_name']}]: "
         ).strip() or config["project_name"]).strip()
         if not project_name:
             raise RuntimeError("Project name cannot be empty.")
-        if args.topology == "custom":
+        if topology_mode == "custom":
             for suffix in ("-bus-custom", "-star-custom", "-mesh-custom", "-custom"):
                 if project_name.casefold().endswith(suffix):
                     project_name = project_name[:-len(suffix)]
@@ -144,7 +307,7 @@ def main(argv: list[str] | None = None) -> int:
         logger.info(f"Connected to GNS3 {version_name} at {config['controller_url']}.")
 
         saved_addresses = None
-        if args.topology == "standard":
+        if topology_mode == "standard":
             try:
                 saved_addresses = json.loads(ADDRESS_FILE.read_text(encoding="utf-8"))
             except FileNotFoundError:
@@ -235,6 +398,82 @@ def main(argv: list[str] | None = None) -> int:
             print(f"Project ID: {project_id}")
             return 0
 
+        if topology_mode == "custom-routers":
+            node_map = ensure_custom_router_nodes(
+                client,
+                project_id,
+                template_name,
+                config.get("router_template_id", ""),
+                custom_router_count,
+                int(config.get("router_ram_mb", 1536)),
+                int(config.get("router_cpus", 2)),
+                int(config.get("router_maxcpus", config.get("router_cpus", 2))),
+            )
+            router_names = list(node_map.keys())
+            config["custom_router_names"] = router_names
+            config["router_node_ids"] = {name: node_map[name]["node_id"] for name in router_names}
+            save_config(config)
+
+            links = launch_custom_links_popup(router_names, project_id=project_id, node_map=node_map)
+            create_custom_links(client, project_id, node_map, links)
+            protocol = launch_custom_protocol_popup()
+            config["routing_protocol"] = protocol
+            save_config(config)
+            addressing = allocate_custom_addressing(router_names, links, custom_prefix_len)
+            last_rc = 0
+
+            while True:
+                save_custom_lab_state(
+                    {
+                        "project_id": project_id,
+                        "project_name": project_name,
+                        "protocol": protocol,
+                        "router_node_ids": config["router_node_ids"],
+                        **addressing,
+                    }
+                )
+                custom_configs = build_custom_router_configs(router_names, addressing, protocol)
+                logger.info(f"Starting {len(router_names)} custom routers and applying {protocol.upper()} in parallel...")
+                RouterConfigManager(client, project_id, config).apply_parallel_custom(node_map, custom_configs)
+                configured_at = time.monotonic()
+
+                print(f"\nProject: {project_name} (Custom {len(router_names)}-Router Lab)")
+                for link in addressing["links"]:
+                    print(
+                        f"  {link['r1']} {link['if1']} ({link['ip1']}/{custom_prefix_len}) <--> "
+                        f"{link['r2']} {link['if2']} ({link['ip2']}/{custom_prefix_len})"
+                    )
+                print(f"\nStatus: Custom {protocol.upper()} configurations applied.")
+
+                if sys.stdin.isatty() or os.environ.get("DISPLAY"):
+                    launch_custom_summary_popup(project_name, protocol, addressing)
+                    launch_inspector_popup(client, config, protocol)
+
+                if not args.no_pytest:
+                    last_rc = _run_pytest_and_logs(
+                        client,
+                        config,
+                        protocol,
+                        "tests/test_custom_routing.py",
+                        f"custom-{protocol}",
+                        configured_at,
+                    )
+
+                if not (sys.stdin.isatty() or os.environ.get("DISPLAY")):
+                    break
+
+                next_protocol = launch_protocol_switcher_popup(protocol)
+                if not next_protocol:
+                    break
+                if next_protocol not in CUSTOM_PROTOCOLS:
+                    print(f"Note: {next_protocol.upper()} is only for Standard Topology; keeping {protocol.upper()}.")
+                    continue
+                protocol = next_protocol
+                config["routing_protocol"] = protocol
+                save_config(config)
+
+            return last_rc
+
         topology = TopologyManager(
             client,
             project_id,
@@ -283,12 +522,6 @@ def main(argv: list[str] | None = None) -> int:
                 launch_inspector_popup(client, config, protocol)
 
             if not args.no_pytest:
-                if protocol in {"ospf", "rip", "bgp", "isis"}:
-                    remaining_wait = 60.0 - (time.monotonic() - configured_at)
-                    if remaining_wait > 0:
-                        wait_secs = int(remaining_wait) + 1
-                        print(f"\nWaiting {wait_secs}s for {protocol.upper()} route convergence before pytest...")
-                        time.sleep(remaining_wait)
                 test_target = {
                     "ospf": "tests/test_routing_protocols.py",
                     "rip": "tests/test_rip.py",
@@ -298,96 +531,14 @@ def main(argv: list[str] | None = None) -> int:
                     "mpls": "tests/test_mpls.py",
                     "ldp": "tests/test_ldp.py",
                 }.get(protocol, "tests")
-                network_dir = Path(__file__).resolve().parent
-                repo_parent = str(network_dir.parent)
-                xml_path = network_dir / "reports" / f"{protocol}-results.xml"
-                pdf_path = network_dir / "reports" / f"{protocol}-results.pdf"
-                xml_path.parent.mkdir(parents=True, exist_ok=True)
-
-                pytest_bin = shutil.which("pytest")
-                pytest_part = (
-                    f"{shlex.quote(pytest_bin)} {shlex.quote(test_target)} -v --junitxml={shlex.quote(str(xml_path))}"
-                    if pytest_bin
-                    else f"{shlex.quote(sys.executable)} -m pytest {shlex.quote(test_target)} -v --junitxml={shlex.quote(str(xml_path))}"
+                last_rc = _run_pytest_and_logs(
+                    client,
+                    config,
+                    protocol,
+                    test_target,
+                    protocol,
+                    configured_at,
                 )
-                report_part = (
-                    f"{shlex.quote(sys.executable)} -m network.generate_report "
-                    f"{shlex.quote(str(xml_path))} {shlex.quote(str(pdf_path))} --protocol {shlex.quote(protocol)}"
-                )
-                existing_pp = os.environ.get("PYTHONPATH", "")
-                pythonpath = f"{repo_parent}:{existing_pp}" if existing_pp else repo_parent
-
-                terminal = shutil.which("gnome-terminal") if os.environ.get("DISPLAY") else None
-                if terminal:
-                    done_dir = Path(tempfile.mkdtemp(prefix="ocnos_pytest_"))
-                    done_file = done_dir / "done"
-                    rc_file = done_dir / "rc"
-                    shell_cmd = (
-                        f"cd {shlex.quote(str(network_dir))} && "
-                        f"export PYTHONPATH={shlex.quote(pythonpath)} && "
-                        f"{pytest_part}; "
-                        f"PY_RC=$?; "
-                        f"echo $PY_RC > {shlex.quote(str(rc_file))}; "
-                        f"if [ -f {shlex.quote(str(xml_path))} ]; then "
-                        f"  echo ''; echo '=== Generating QA PDF Report ==='; "
-                        f"  {report_part}; "
-                        f"  if command -v xdg-open >/dev/null 2>&1 && [ -f {shlex.quote(str(pdf_path))} ]; then "
-                        f"    xdg-open {shlex.quote(str(pdf_path))} >/dev/null 2>&1 & "
-                        f"  fi; "
-                        f"fi; "
-                        f"echo ''; read -p 'Press Enter to close pytest & report window...' _; "
-                        f"touch {shlex.quote(str(done_file))}"
-                    )
-                    print(f"\nOpened Pytest & Report window for {test_target}...")
-                    subprocess.Popen(
-                        [
-                            terminal,
-                            "--window",
-                            "--geometry=110x30",
-                            f"--title=Pytest & Report ({protocol.upper()})",
-                            "--",
-                            "bash",
-                            "-c",
-                            shell_cmd,
-                        ],
-                        start_new_session=True,
-                        stdout=subprocess.DEVNULL,
-                        stderr=subprocess.DEVNULL,
-                    )
-                    while not done_file.exists():
-                        time.sleep(0.25)
-                    if sys.stdin.isatty() or os.environ.get("DISPLAY"):
-                        launch_log_viewer_popup(client, config)
-                    try:
-                        last_rc = int(rc_file.read_text(encoding="utf-8").strip())
-                    except (OSError, ValueError):
-                        last_rc = 0
-                else:
-                    env = os.environ.copy()
-                    env["PYTHONPATH"] = pythonpath
-                    cmd = (
-                        [pytest_bin, test_target, "-v", f"--junitxml={xml_path}"]
-                        if pytest_bin
-                        else [sys.executable, "-m", "pytest", test_target, "-v", f"--junitxml={xml_path}"]
-                    )
-                    result = subprocess.run(cmd, cwd=str(network_dir), env=env)
-                    if xml_path.is_file():
-                        subprocess.run(
-                            [
-                                sys.executable,
-                                "-m",
-                                "network.generate_report",
-                                str(xml_path),
-                                str(pdf_path),
-                                "--protocol",
-                                protocol,
-                            ],
-                            cwd=str(network_dir),
-                            env=env,
-                        )
-                    if sys.stdin.isatty() or os.environ.get("DISPLAY"):
-                        launch_log_viewer_popup(client, config)
-                    last_rc = result.returncode
 
             if not (sys.stdin.isatty() or os.environ.get("DISPLAY")):
                 break

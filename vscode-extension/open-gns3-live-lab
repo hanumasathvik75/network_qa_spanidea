@@ -101,13 +101,10 @@ IFS= read -r PROJECT_NAME
 PROJECT_NAME=${PROJECT_NAME:-$PROJECT_DEFAULT}
 
 TOPOLOGY_MODE=standard
-SWITCH_COUNT=1
-PC_COUNT=0
-PC_SUBNET=192.168.100.0/24
-PC_GATEWAY=
-CUSTOM_PATTERN=bus
+CUSTOM_ROUTER_COUNT=4
+CUSTOM_PREFIX_LEN=30
 while :; do
-  printf 'Topology type: [1] Standard (default)  [2] Custom: '
+  printf 'Topology type: [1] Standard 6-Router (default)  [2] Custom Router Lab (2-9 routers): '
   IFS= read -r TOPOLOGY_CHOICE
   TOPOLOGY_CHOICE=${TOPOLOGY_CHOICE:-1}
   case "$TOPOLOGY_CHOICE" in
@@ -115,57 +112,30 @@ while :; do
       break
       ;;
     2)
-      TOPOLOGY_MODE=custom
-      CUSTOM_PATTERN=bus
+      TOPOLOGY_MODE=custom-routers
       while :; do
-        printf 'Custom pattern: [1] Bus (default) [2] Star [3] Mesh: '
-        IFS= read -r PATTERN_CHOICE
-        PATTERN_CHOICE=${PATTERN_CHOICE:-1}
-        case "$PATTERN_CHOICE" in
-          1|bus|BUS) CUSTOM_PATTERN=bus; break ;;
-          2|star|STAR) CUSTOM_PATTERN=star; break ;;
-          3|mesh|MESH) CUSTOM_PATTERN=mesh; break ;;
-          *) printf 'Ring and Tree are not available yet. Choose Bus, Star, or Mesh.\n' >&2 ;;
-        esac
-      done
-      case "$PROJECT_NAME" in
-        *-bus-custom) PROJECT_NAME=${PROJECT_NAME%-bus-custom} ;;
-        *-star-custom) PROJECT_NAME=${PROJECT_NAME%-star-custom} ;;
-        *-mesh-custom) PROJECT_NAME=${PROJECT_NAME%-mesh-custom} ;;
-        *-custom) PROJECT_NAME=${PROJECT_NAME%-custom} ;;
-      esac
-      PROJECT_NAME="${PROJECT_NAME}-${CUSTOM_PATTERN}-custom"
-      while :; do
-        printf 'Number of OcNOS switches [1]: '
-        IFS= read -r SWITCH_COUNT
-        SWITCH_COUNT=${SWITCH_COUNT:-1}
-        case "$SWITCH_COUNT" in
-          ''|*[!0-9]*|0)
-            printf 'Enter a number of switches greater than zero.\n' >&2
-            ;;
-          *) break ;;
+        printf 'How many routers (2-9)? [4]: '
+        IFS= read -r CUSTOM_ROUTER_COUNT
+        CUSTOM_ROUTER_COUNT=${CUSTOM_ROUTER_COUNT:-4}
+        case "$CUSTOM_ROUTER_COUNT" in
+          [2-9]) break ;;
+          *) printf 'Enter a number between 2 and 9.\n' >&2 ;;
         esac
       done
       while :; do
-        printf 'Number of VPCS PCs [0]: '
-        IFS= read -r PC_COUNT
-        PC_COUNT=${PC_COUNT:-0}
-        case "$PC_COUNT" in
-          ''|*[!0-9]*)
-            printf 'Enter zero or a positive PC count.\n' >&2
-            ;;
-          *) break ;;
+        printf 'Subnet mask prefix length (30/29/24) [30]: '
+        IFS= read -r CUSTOM_PREFIX_LEN
+        CUSTOM_PREFIX_LEN=${CUSTOM_PREFIX_LEN:-30}
+        CUSTOM_PREFIX_LEN=${CUSTOM_PREFIX_LEN#/}
+        case "$CUSTOM_PREFIX_LEN" in
+          30|29|24) break ;;
+          *) printf 'Enter 30, 29, or 24.\n' >&2 ;;
         esac
       done
-      printf 'PC subnet and prefix [192.168.100.0/24]: '
-      IFS= read -r PC_SUBNET
-      PC_SUBNET=${PC_SUBNET:-192.168.100.0/24}
-      printf 'PC gateway (leave empty to use the first host in the subnet): '
-      IFS= read -r PC_GATEWAY
       break
       ;;
     *)
-      printf 'Choose 1 for Standard or 2 for Custom.\n' >&2
+      printf 'Choose 1 for Standard or 2 for Custom Router Lab.\n' >&2
       ;;
   esac
 done
@@ -236,4 +206,8 @@ if [ ! -x "$PYTHON" ]; then
   exit 1
 fi
 printf '\nLaunching %s topology in project %s.\n' "${TOPOLOGY_MODE}" "$PROJECT_NAME"
-PYTHONUNBUFFERED=1 "$PYTHON" -m network.main --project-name "$PROJECT_NAME" --template-name "$TEMPLATE_NAME" --protocol "$ROUTING_PROTOCOL" --topology "$TOPOLOGY_MODE" --pattern "$CUSTOM_PATTERN" --switch-count "$SWITCH_COUNT" --pc-count "$PC_COUNT" --pc-subnet "$PC_SUBNET" --gateway "$PC_GATEWAY"
+if [ "$TOPOLOGY_MODE" = "custom-routers" ]; then
+  PYTHONUNBUFFERED=1 "$PYTHON" -m network.main --project-name "$PROJECT_NAME" --template-name "$TEMPLATE_NAME" --protocol "$ROUTING_PROTOCOL" --topology custom-routers --router-count "$CUSTOM_ROUTER_COUNT" --prefix-len "$CUSTOM_PREFIX_LEN"
+else
+  PYTHONUNBUFFERED=1 "$PYTHON" -m network.main --project-name "$PROJECT_NAME" --template-name "$TEMPLATE_NAME" --protocol "$ROUTING_PROTOCOL" --topology "$TOPOLOGY_MODE"
+fi

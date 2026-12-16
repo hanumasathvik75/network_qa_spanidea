@@ -103,8 +103,37 @@ class RouterConfigManager:
             "CE2": "62x13+1360+760",
         }
         configs = {name: self._read_config(name) for name in ROUTER_NAMES}
+        targets = self._prepare_parallel_targets(ROUTER_NAMES, node_map, configs, validate_ifaces=True)
+        self._run_parallel_targets(targets, geometries)
+
+    def apply_parallel_custom(
+        self,
+        node_map: dict[str, dict],
+        custom_configs: dict[str, list[str]],
+    ) -> None:
+        """Open N small router terminals in a grid and configure custom routers in parallel."""
+        router_names = list(custom_configs.keys())
+        geometries: dict[str, str] = {}
+        row_step = 740 if len(router_names) <= 6 else 360
+        for idx, name in enumerate(router_names):
+            col = idx % 3
+            row = idx // 3
+            x = 20 + col * 670
+            y = 20 + row * row_step
+            geometries[name] = f"62x13+{x}+{y}"
+
+        targets = self._prepare_parallel_targets(router_names, node_map, custom_configs, validate_ifaces=False)
+        self._run_parallel_targets(targets, geometries)
+
+    def _prepare_parallel_targets(
+        self,
+        router_names,
+        node_map: dict[str, dict],
+        configs: dict[str, list[str]],
+        validate_ifaces: bool,
+    ) -> list[tuple[str, str, int, list[str]]]:
         targets: list[tuple[str, str, int, list[str]]] = []
-        for name in ROUTER_NAMES:
+        for name in router_names:
             node_id = node_map[name].get("node_id")
             if not node_id:
                 raise RuntimeError(f"Refusing to configure {name}: GNS3 did not provide its node ID.")
@@ -115,12 +144,20 @@ class RouterConfigManager:
             host = detail.get("console_host") or self.config.get("console_host", "127.0.0.1")
             if not isinstance(port, int):
                 raise RuntimeError(f"GNS3 did not report a usable console port for {name}: {port!r}.")
-            self._validate_interfaces(name, detail, configs[name])
+            if validate_ifaces:
+                self._validate_interfaces(name, detail, configs[name])
             cmds = list(configs[name])
             if not any(c.casefold().startswith("logging logfile") for c in cmds):
                 commit_idx = next((i for i, c in enumerate(cmds) if c.casefold() == "commit"), len(cmds))
                 cmds[commit_idx:commit_idx] = ["logging logfile ocnoslog 6", "logging cli"]
             targets.append((name, host, port, cmds))
+        return targets
+
+    def _run_parallel_targets(
+        self,
+        targets: list[tuple[str, str, int, list[str]]],
+        geometries: dict[str, str],
+    ) -> None:
 
         log_dir = Path(tempfile.mkdtemp(prefix="ocnos_parallel_"))
         xterm = shutil.which("xterm") if os.environ.get("DISPLAY") else None
@@ -350,8 +387,37 @@ class RouterConfigManager:
             "CE2": "62x13+1360+760",
         }
         configs = {name: self._read_config(name) for name in ROUTER_NAMES}
+        targets = self._prepare_parallel_targets(ROUTER_NAMES, node_map, configs, validate_ifaces=True)
+        self._run_parallel_targets(targets, geometries)
+
+    def apply_parallel_custom(
+        self,
+        node_map: dict[str, dict],
+        custom_configs: dict[str, list[str]],
+    ) -> None:
+        """Open N small router terminals in a grid and configure custom routers in parallel."""
+        router_names = list(custom_configs.keys())
+        geometries: dict[str, str] = {}
+        row_step = 740 if len(router_names) <= 6 else 360
+        for idx, name in enumerate(router_names):
+            col = idx % 3
+            row = idx // 3
+            x = 20 + col * 670
+            y = 20 + row * row_step
+            geometries[name] = f"62x13+{x}+{y}"
+
+        targets = self._prepare_parallel_targets(router_names, node_map, custom_configs, validate_ifaces=False)
+        self._run_parallel_targets(targets, geometries)
+
+    def _prepare_parallel_targets(
+        self,
+        router_names,
+        node_map: dict[str, dict],
+        configs: dict[str, list[str]],
+        validate_ifaces: bool,
+    ) -> list[tuple[str, str, int, list[str]]]:
         targets: list[tuple[str, str, int, list[str]]] = []
-        for name in ROUTER_NAMES:
+        for name in router_names:
             node_id = node_map[name].get("node_id")
             if not node_id:
                 raise RuntimeError(f"Refusing to configure {name}: GNS3 did not provide its node ID.")
@@ -362,12 +428,20 @@ class RouterConfigManager:
             host = detail.get("console_host") or self.config.get("console_host", "127.0.0.1")
             if not isinstance(port, int):
                 raise RuntimeError(f"GNS3 did not report a usable console port for {name}: {port!r}.")
-            self._validate_interfaces(name, detail, configs[name])
+            if validate_ifaces:
+                self._validate_interfaces(name, detail, configs[name])
             cmds = list(configs[name])
             if not any(c.casefold().startswith("logging logfile") for c in cmds):
                 commit_idx = next((i for i, c in enumerate(cmds) if c.casefold() == "commit"), len(cmds))
                 cmds[commit_idx:commit_idx] = ["logging logfile ocnoslog 6", "logging cli"]
             targets.append((name, host, port, cmds))
+        return targets
+
+    def _run_parallel_targets(
+        self,
+        targets: list[tuple[str, str, int, list[str]]],
+        geometries: dict[str, str],
+    ) -> None:
 
         log_dir = Path(tempfile.mkdtemp(prefix="ocnos_parallel_"))
         xterm = shutil.which("xterm") if os.environ.get("DISPLAY") else None
