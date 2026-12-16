@@ -25,21 +25,51 @@ LINK_RE = re.compile(
     r"^\s*(R\d+)\s*[:\s]\s*(eth[0-7])\s*(?:-|-->|<->|--|,|\s)\s*(R\d+)\s*[:\s]\s*(eth[0-7])\s*$",
     re.IGNORECASE,
 )
+SHORT_LINK_RE = re.compile(
+    r"^\s*(R\d+)\s*(?:-|-->|<->|--|\s)\s*(R\d+)\s*$",
+    re.IGNORECASE,
+)
 
 
-def parse_custom_link(raw: str, router_names: list[str]) -> tuple[str, str, str, str]:
-    """Parse one link line like 'R1 eth0 - R2 eth1' into (r1, if1, r2, if2)."""
-    match = LINK_RE.match(raw.strip())
-    if not match:
-        raise ValueError(
-            "Use format like: R1 eth0 - R2 eth0  (or R1:eth0 R2:eth1)"
+def _next_free_interface(router: str, used_ports: set[tuple[str, str]]) -> str:
+    """Return the first unused eth0..eth7 interface on a router."""
+    for iface in VALID_INTERFACES:
+        if (router, iface) not in used_ports:
+            return iface
+    raise ValueError(f"{router} has no free interfaces left (eth0..eth7 all used).")
+
+
+def parse_custom_link(
+    raw: str,
+    router_names: list[str],
+    used_ports: set[tuple[str, str]] | None = None,
+) -> tuple[str, str, str, str]:
+    """Parse 'R1-R2' (auto-picks free ethX) or 'R1 eth0 - R2 eth1' into (r1, if1, r2, if2)."""
+    text = raw.strip()
+    match = LINK_RE.match(text)
+    if match:
+        r1, if1, r2, if2 = (
+            match.group(1).upper(),
+            match.group(2).lower(),
+            match.group(3).upper(),
+            match.group(4).lower(),
         )
-    r1, if1, r2, if2 = (
-        match.group(1).upper(),
-        match.group(2).lower(),
-        match.group(3).upper(),
-        match.group(4).lower(),
-    )
+    else:
+        short = SHORT_LINK_RE.match(text)
+        if not short:
+            raise ValueError(
+                "Use shorthand like: R1-R2  (or explicit: R1 eth0 - R2 eth1)"
+            )
+        r1, r2 = short.group(1).upper(), short.group(2).upper()
+        if r1 not in router_names or r2 not in router_names:
+            raise ValueError(f"Unknown router. Available routers: {', '.join(router_names)}")
+        if r1 == r2:
+            raise ValueError(f"Cannot connect {r1} to itself.")
+        ports = used_ports if used_ports is not None else set()
+        if1 = _next_free_interface(r1, ports)
+        if2 = _next_free_interface(r2, ports)
+        return r1, if1, r2, if2
+
     if r1 not in router_names or r2 not in router_names:
         raise ValueError(f"Unknown router. Available routers: {', '.join(router_names)}")
     if r1 == r2:
@@ -104,8 +134,8 @@ def prompt_custom_links_loop(
 
     print("\n=== Custom Topology Link Builder ===")
     print(f"Routers placed in GNS3: {', '.join(router_names)}")
-    print("Available interfaces per router: eth0 .. eth7")
-    print("Enter links one per line, e.g.:  R1 eth0 - R2 eth0")
+    print("Just type router pairs like:  R1-R2   (or multiple: R1-R2, R2-R3, R1-R3)")
+    print("Free eth0..eth7 ports are picked automatically (or specify e.g. R1 eth0 - R2 eth1).")
     print("Each link appears in GNS3 immediately. Commands: 'list', 'undo', 'done'\n")
 
     while True:
@@ -148,32 +178,34 @@ def prompt_custom_links_loop(
             print(f"  Removed: {r1} {if1} <--> {r2} {if2}")
             continue
 
-        try:
-            r1, if1, r2, if2 = parse_custom_link(raw, router_names)
-        except ValueError as err:
-            print(f"  Invalid input: {err}")
-            continue
-
-        if (r1, if1) in used_ports:
-            print(f"  {r1} {if1} is already connected. Pick a free interface.")
-            continue
-        if (r2, if2) in used_ports:
-            print(f"  {r2} {if2} is already connected. Pick a free interface.")
-            continue
-
-        link_id = None
-        if client and project_id and node_map:
+        entries = [part.strip() for part in raw.split(",") if part.strip()]
+        for entry in entries:
             try:
-                link_id = _create_single_link(client, project_id, node_map, (r1, if1, r2, if2))
-            except Exception as err:
-                print(f"  Failed to draw link in GNS3: {err}")
+                r1, if1, r2, if2 = parse_custom_link(entry, router_names, used_ports=used_ports)
+            except ValueError as err:
+                print(f"  Invalid input ({entry}): {err}")
                 continue
 
-        links.append((r1, if1, r2, if2))
-        created_link_ids.append(link_id)
-        used_ports.add((r1, if1))
-        used_ports.add((r2, if2))
-        print(f"  Connected in GNS3: {r1} {if1} <--> {r2} {if2}")
+            if (r1, if1) in used_ports:
+                print(f"  {r1} {if1} is already connected. Pick a free interface.")
+                continue
+            if (r2, if2) in used_ports:
+                print(f"  {r2} {if2} is already connected. Pick a free interface.")
+                continue
+
+            link_id = None
+            if client and project_id and node_map:
+                try:
+                    link_id = _create_single_link(client, project_id, node_map, (r1, if1, r2, if2))
+                except Exception as err:
+                    print(f"  Failed to draw link in GNS3 ({r1}-{r2}): {err}")
+                    continue
+
+            links.append((r1, if1, r2, if2))
+            created_link_ids.append(link_id)
+            used_ports.add((r1, if1))
+            used_ports.add((r2, if2))
+            print(f"  Connected in GNS3: {r1} {if1} <--> {r2} {if2}")
 
 
 def launch_custom_links_popup(
@@ -311,8 +343,17 @@ def ensure_custom_router_nodes(
     maxcpus: int,
 ) -> dict[str, dict]:
     """Create or reuse R1..RN OcNOS routers cleanly positioned on the GNS3 canvas."""
-    if not 2 <= router_count <= 9:
-        raise RuntimeError("Custom router count must be between 2 and 9.")
+    if not 2 <= router_count <= 50:
+        raise RuntimeError("Custom router count must be between 2 and 50.")
+
+    if router_count > 16:
+        ram_mb = min(ram_mb, 768)
+        cpus = 1
+        maxcpus = 1
+    elif router_count > 8:
+        ram_mb = min(ram_mb, 1024)
+        cpus = 1
+        maxcpus = 1
 
     template = find_ocnos_template(client, template_name, template_id)
     resolved_template_id = template["template_id"]
@@ -328,12 +369,12 @@ def ensure_custom_router_nodes(
 
     router_names = [f"R{i}" for i in range(1, router_count + 1)]
     node_map: dict[str, dict] = {}
-    cols = 3
+    cols = 5 if router_count > 9 else 3
     for idx, name in enumerate(router_names):
         col = idx % cols
         row = idx // cols
-        x = -320 + col * 280
-        y = -180 + row * 200
+        x = -420 + col * 360
+        y = -240 + row * 260
         if name in by_name:
             node = by_name[name]
             node_id = node["node_id"]
@@ -544,9 +585,8 @@ def build_custom_router_configs(
             "no router rip",
             "no router isis LAB",
         ]
-        for r_idx in range(1, len(router_names) + 1):
-            if proto != "bgp" or r_idx != int(router[1:]):
-                cmds.append(f"no router bgp {65000 + r_idx}")
+        if proto != "bgp":
+            cmds.append(f"no router bgp {meta['bgp_asn']}")
 
         for if_name, ip_cidr in sorted(if_map.items()):
             cmds.extend(

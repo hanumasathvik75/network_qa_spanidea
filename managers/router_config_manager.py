@@ -111,19 +111,22 @@ class RouterConfigManager:
         node_map: dict[str, dict],
         custom_configs: dict[str, list[str]],
     ) -> None:
-        """Open N small router terminals in a grid and configure custom routers in parallel."""
+        """Open small router terminals in a grid (batched by 6 above 9 routers) and configure in parallel."""
         router_names = list(custom_configs.keys())
-        geometries: dict[str, str] = {}
-        row_step = 740 if len(router_names) <= 6 else 360
-        for idx, name in enumerate(router_names):
-            col = idx % 3
-            row = idx // 3
-            x = 20 + col * 670
-            y = 20 + row * row_step
-            geometries[name] = f"62x13+{x}+{y}"
+        batch_size = len(router_names) if len(router_names) <= 9 else 6
+        for start in range(0, len(router_names), batch_size):
+            batch_names = router_names[start:start + batch_size]
+            geometries: dict[str, str] = {}
+            row_step = 740 if len(batch_names) <= 6 else 360
+            for idx, name in enumerate(batch_names):
+                col = idx % 3
+                row = idx // 3
+                x = 20 + col * 670
+                y = 20 + row * row_step
+                geometries[name] = f"62x13+{x}+{y}"
 
-        targets = self._prepare_parallel_targets(router_names, node_map, custom_configs, validate_ifaces=False)
-        self._run_parallel_targets(targets, geometries)
+            targets = self._prepare_parallel_targets(batch_names, node_map, custom_configs, validate_ifaces=False)
+            self._run_parallel_targets(targets, geometries)
 
     def _prepare_parallel_targets(
         self,
@@ -395,19 +398,22 @@ class RouterConfigManager:
         node_map: dict[str, dict],
         custom_configs: dict[str, list[str]],
     ) -> None:
-        """Open N small router terminals in a grid and configure custom routers in parallel."""
+        """Open small router terminals in a grid (batched by 6 above 9 routers) and configure in parallel."""
         router_names = list(custom_configs.keys())
-        geometries: dict[str, str] = {}
-        row_step = 740 if len(router_names) <= 6 else 360
-        for idx, name in enumerate(router_names):
-            col = idx % 3
-            row = idx // 3
-            x = 20 + col * 670
-            y = 20 + row * row_step
-            geometries[name] = f"62x13+{x}+{y}"
+        batch_size = len(router_names) if len(router_names) <= 9 else 6
+        for start in range(0, len(router_names), batch_size):
+            batch_names = router_names[start:start + batch_size]
+            geometries: dict[str, str] = {}
+            row_step = 740 if len(batch_names) <= 6 else 360
+            for idx, name in enumerate(batch_names):
+                col = idx % 3
+                row = idx // 3
+                x = 20 + col * 670
+                y = 20 + row * row_step
+                geometries[name] = f"62x13+{x}+{y}"
 
-        targets = self._prepare_parallel_targets(router_names, node_map, custom_configs, validate_ifaces=False)
-        self._run_parallel_targets(targets, geometries)
+            targets = self._prepare_parallel_targets(batch_names, node_map, custom_configs, validate_ifaces=False)
+            self._run_parallel_targets(targets, geometries)
 
     def _prepare_parallel_targets(
         self,

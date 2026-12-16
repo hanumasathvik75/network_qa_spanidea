@@ -104,7 +104,7 @@ TOPOLOGY_MODE=standard
 CUSTOM_ROUTER_COUNT=4
 CUSTOM_PREFIX_LEN=30
 while :; do
-  printf 'Topology type: [1] Standard 6-Router (default)  [2] Custom Router Lab (2-9 routers): '
+  printf 'Topology type: [1] Standard 6-Router (default)  [2] Custom Router Lab (2-50 routers): '
   IFS= read -r TOPOLOGY_CHOICE
   TOPOLOGY_CHOICE=${TOPOLOGY_CHOICE:-1}
   case "$TOPOLOGY_CHOICE" in
@@ -114,12 +114,19 @@ while :; do
     2)
       TOPOLOGY_MODE=custom-routers
       while :; do
-        printf 'How many routers (2-9)? [4]: '
+        printf 'How many routers (2-50)? [4]: '
         IFS= read -r CUSTOM_ROUTER_COUNT
         CUSTOM_ROUTER_COUNT=${CUSTOM_ROUTER_COUNT:-4}
         case "$CUSTOM_ROUTER_COUNT" in
-          [2-9]) break ;;
-          *) printf 'Enter a number between 2 and 9.\n' >&2 ;;
+          ''|*[!0-9]*)
+            printf 'Enter a number between 2 and 50.\n' >&2
+            ;;
+          *)
+            if [ "$CUSTOM_ROUTER_COUNT" -ge 2 ] && [ "$CUSTOM_ROUTER_COUNT" -le 50 ]; then
+              break
+            fi
+            printf 'Enter a number between 2 and 50.\n' >&2
+            ;;
         esac
       done
       while :; do

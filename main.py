@@ -219,7 +219,7 @@ def main(argv: list[str] | None = None) -> int:
             default=None,
             help="Topology mode (prompts interactively when omitted).",
         )
-        parser.add_argument("--router-count", type=int, default=0, help="Custom router count (2-9).")
+        parser.add_argument("--router-count", type=int, default=0, help="Custom router count (2-50).")
         parser.add_argument("--prefix-len", type=int, default=0, help="Custom subnet prefix length (30/29/24).")
         parser.add_argument("--pattern", choices=("bus", "star", "mesh"), default="bus")
         parser.add_argument("--switch-count", type=int, default=1)
@@ -239,7 +239,7 @@ def main(argv: list[str] | None = None) -> int:
             if sys.stdin.isatty() and not args.project_name and not args.protocol:
                 print("\n=== Select Lab Topology ===")
                 print("  [1] Standard 6-Router Lab (CE1-PE1-P1-P2-PE2-CE2)")
-                print("  [2] Custom Router Lab (2-9 routers, pick exact ethernets)")
+                print("  [2] Custom Router Lab (2-50 routers, pick exact ethernets)")
                 topo_choice = input("Choose topology [1]: ").strip()
                 topology_mode = "custom-routers" if topo_choice == "2" else "standard"
             else:
@@ -250,17 +250,17 @@ def main(argv: list[str] | None = None) -> int:
         if topology_mode == "custom-routers":
             if not custom_router_count:
                 while True:
-                    raw_count = input("How many routers (2-9)? [4]: ").strip() or "4"
-                    if raw_count.isdigit() and 2 <= int(raw_count) <= 9:
+                    raw_count = input("How many routers (2-50)? [4]: ").strip() or "4"
+                    if raw_count.isdigit() and 2 <= int(raw_count) <= 50:
                         custom_router_count = int(raw_count)
                         break
-                    print("Please enter a number between 2 and 9.")
-            if not 2 <= custom_router_count <= 9:
-                raise RuntimeError("Custom router count must be between 2 and 9.")
-            if custom_router_count > 6:
-                print(
-                    f"Note: {custom_router_count} OcNOS VMs need ~{custom_router_count * 1.5:.1f} GB RAM."
-                )
+                    print("Please enter a number between 2 and 50.")
+            if not 2 <= custom_router_count <= 50:
+                raise RuntimeError("Custom router count must be between 2 and 50.")
+            if custom_router_count > 16:
+                print(f"Auto-scaling OcNOS RAM to 768 MB (1 vCPU) per router for {custom_router_count} routers.")
+            elif custom_router_count > 8:
+                print(f"Auto-scaling OcNOS RAM to 1024 MB (1 vCPU) per router for {custom_router_count} routers.")
             if not args.prefix_len:
                 raw_mask = input("Subnet mask prefix length (30/29/24) [30]: ").strip().lstrip("/") or "30"
                 if raw_mask not in {"30", "29", "24"}:

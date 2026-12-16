@@ -1,7 +1,7 @@
 {
   "controller_url": "http://127.0.0.1:3080",
   "api_prefix": "/v3",
-  "project_name": "if4fn",
+  "project_name": "exdewqdx",
   "router_template_name": "OcNOS-7.0.0s",
   "router_template_id": "75174f1e-6d04-4da5-a609-f78f13e8e446",
   "router_ram_mb": 1536,
@@ -15,10 +15,14 @@
   "console_command_delay": 0.25,
   "console_commit_delay": 2.0,
   "router_node_ids": {
-    "R1": "8aa197ad-2d91-4cfa-bb39-63d79ad246f8",
-    "R2": "12eab88f-5631-4543-a5ad-9fece153d578",
-    "R3": "50603b34-8c77-4d6d-9116-1c257194ebd9",
-    "R4": "ef18e362-187e-442b-ae51-c23b4989011c"
+    "R1": "0f3b1fd9-f2b1-4b9c-9cc9-a3e3377f4de2",
+    "R2": "0fadec82-ec79-41c2-8090-69d5e1d2d868",
+    "R3": "74195388-c07b-4d3e-94ac-27f5d7e2e26a",
+    "R4": "b0810ac4-a5a5-45e6-b03e-be1169eff736",
+    "R5": "42d7459e-6467-4726-a2bb-cb55e52ee7c6",
+    "R6": "a7df8dc1-cff0-46c0-979e-4d94c36f9a23",
+    "R7": "eb9a80ea-a587-43d4-a53c-2a857fd7cfb0",
+    "R8": "3c250193-81cb-4a76-acbe-f96d9a679dc0"
   },
   "routing_protocol": "ospf",
   "interface_addresses": {
@@ -68,7 +72,11 @@
     "R1",
     "R2",
     "R3",
-    "R4"
+    "R4",
+    "R5",
+    "R6",
+    "R7",
+    "R8"
   ],
-  "project_id": "84947e82-b51f-4e68-98e6-6db11633d874"
+  "project_id": "ba140d7a-973a-4356-a09e-277cf842adf9"
 }
