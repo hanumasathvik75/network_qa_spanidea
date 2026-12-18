@@ -168,6 +168,45 @@
       overflow-y: auto;
     }
 
+    .pull-bar {
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 10px 12px;
+      display: flex;
+      gap: 8px;
+      align-items: center;
+    }
+
+    .pull-bar select {
+      flex: 1;
+      min-width: 0;
+      background: var(--code-bg);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 7px 9px;
+      font-size: 12px;
+      outline: none;
+    }
+
+    .btn-pull {
+      background: rgba(16, 185, 129, 0.14);
+      color: #34d399;
+      border: 1px solid rgba(16, 185, 129, 0.45);
+      border-radius: 8px;
+      padding: 7px 12px;
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: all 0.15s ease;
+    }
+
+    .btn-pull:hover {
+      background: rgba(16, 185, 129, 0.24);
+    }
+
     .input-card {
       background: var(--panel-2);
       border: 1px solid var(--border);
@@ -546,6 +585,12 @@
 
   <main>
     <aside class="sidebar">
+      <div class="pull-bar">
+        <select id="reportSelect" title="Select pytest XML report from Network QA">
+          <option value="">Latest pytest XML (auto)</option>
+        </select>
+        <button class="btn-pull" id="pullLatestBtn" type="button">Pull Latest QA</button>
+      </div>
       <div class="input-card">
         <div class="card-head">
           <div class="card-title">Router Logs <span class="badge">Required / Recommended</span></div>
@@ -638,6 +683,8 @@
     const messagesEl = document.getElementById("messages");
     const welcomeBox = document.getElementById("welcomeBox");
     const modelSelect = document.getElementById("modelSelect");
+    const reportSelect = document.getElementById("reportSelect");
+    const pullLatestBtn = document.getElementById("pullLatestBtn");
     const statusDot = document.getElementById("statusDot");
     const statusText = document.getElementById("statusText");
 
@@ -881,6 +928,54 @@
       messagesEl.appendChild(welcomeBox);
       welcomeBox.style.display = "block";
     });
+
+    async function refreshReportsList() {
+      try {
+        const res = await fetch("/api/reports");
+        if (!res.ok) return;
+        const data = await res.json();
+        const prev = reportSelect.value;
+        reportSelect.innerHTML = '<option value="">Latest pytest XML (auto)</option>';
+        for (const name of (data.xml_files || [])) {
+          const opt = document.createElement("option");
+          opt.value = name;
+          opt.textContent = name;
+          reportSelect.appendChild(opt);
+        }
+        if (prev) reportSelect.value = prev;
+      } catch (_) {}
+    }
+
+    pullLatestBtn.addEventListener("click", async () => {
+      if (busy) return;
+      await refreshReportsList();
+      const xmlParam = reportSelect.value ? `?xml=${encodeURIComponent(reportSelect.value)}` : "";
+      setBusy(true, "Pulling QA logs...");
+      try {
+        const res = await fetch(`/api/pull-latest${xmlParam}`);
+        const data = await res.json();
+        if (!res.ok) {
+          appendMessage("assistant", data.error || "Failed to pull latest QA logs.", true);
+          return;
+        }
+        logsInput.value = data.logs || "";
+        pytestInput.value = data.pytest_report || "";
+        updateStats(logsInput, logsStats);
+        updateStats(pytestInput, pytestStats);
+        const logCount = (data.log_files || []).length;
+        const xmlLabel = data.xml_name || "no XML";
+        statusText.textContent = `Loaded ${logCount} logs + ${xmlLabel}`;
+      } catch (err) {
+        appendMessage("assistant", `Pull error: ${err.message}`, true);
+      } finally {
+        busy = false;
+        analyzeBtn.disabled = false;
+        sendBtn.disabled = false;
+        statusDot.className = "dot";
+      }
+    });
+
+    refreshReportsList();
   </script>
 </body>
 </html>

@@ -30,12 +30,14 @@ from .custom_router_lab import (
     launch_custom_protocol_popup,
     launch_custom_summary_popup,
     save_custom_lab_state,
+    update_canvas_ip_labels,
 )
 from .managers.custom_topology_manager import CustomTopologyManager
 from .managers.project_manager import ProjectManager
 from .managers.router_config_manager import RouterConfigManager
 from .managers.topology_manager import TopologyManager
 from .show_router import (
+    launch_fault_retest_popup,
     launch_inspector_popup,
     launch_log_viewer_popup,
     launch_protocol_switcher_popup,
@@ -131,76 +133,90 @@ def _run_pytest_and_logs(
     pythonpath = f"{repo_parent}:{existing_pp}" if existing_pp else repo_parent
 
     terminal = shutil.which("gnome-terminal") if os.environ.get("DISPLAY") else None
-    if terminal:
-        done_dir = Path(tempfile.mkdtemp(prefix="ocnos_pytest_"))
-        done_file = done_dir / "done"
-        rc_file = done_dir / "rc"
-        shell_cmd = (
-            f"cd {shlex.quote(str(network_dir))} && "
-            f"export PYTHONPATH={shlex.quote(pythonpath)} && "
-            f"{pytest_part}; "
-            f"PY_RC=$?; "
-            f"echo $PY_RC > {shlex.quote(str(rc_file))}; "
-            f"if [ -f {shlex.quote(str(xml_path))} ]; then "
-            f"  echo ''; echo '=== Generating QA PDF Report ==='; "
-            f"  {report_part}; "
-            f"  if command -v xdg-open >/dev/null 2>&1 && [ -f {shlex.quote(str(pdf_path))} ]; then "
-            f"    xdg-open {shlex.quote(str(pdf_path))} >/dev/null 2>&1 & "
-            f"  fi; "
-            f"fi; "
-            f"echo ''; read -p 'Press Enter to close pytest & report window...' _; "
-            f"touch {shlex.quote(str(done_file))}"
-        )
-        print(f"\nOpened Pytest & Report window for {test_target}...")
-        subprocess.Popen(
-            [
-                terminal,
-                "--window",
-                "--geometry=110x30",
-                f"--title=Pytest & Report ({protocol.upper()})",
-                "--",
-                "bash",
-                "-c",
-                shell_cmd,
-            ],
-            start_new_session=True,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-        )
-        while not done_file.exists():
-            time.sleep(0.25)
-        if sys.stdin.isatty() or os.environ.get("DISPLAY"):
-            launch_log_viewer_popup(client, config)
-        try:
-            return int(rc_file.read_text(encoding="utf-8").strip())
-        except (OSError, ValueError):
-            return 0
+    last_rc = 0
+    while True:
+        if terminal:
+            done_dir = Path(tempfile.mkdtemp(prefix="ocnos_pytest_"))
+            done_file = done_dir / "done"
+            rc_file = done_dir / "rc"
+            shell_cmd = (
+                f"cd {shlex.quote(str(network_dir))} && "
+                f"export PYTHONPATH={shlex.quote(pythonpath)} && "
+                f"{pytest_part}; "
+                f"PY_RC=$?; "
+                f"echo $PY_RC > {shlex.quote(str(rc_file))}; "
+                f"if [ -f {shlex.quote(str(xml_path))} ]; then "
+                f"  echo ''; echo '=== Generating QA PDF Report ==='; "
+                f"  {report_part}; "
+                f"  if command -v xdg-open >/dev/null 2>&1 && [ -f {shlex.quote(str(pdf_path))} ]; then "
+                f"    xdg-open {shlex.quote(str(pdf_path))} >/dev/null 2>&1 & "
+                f"  fi; "
+                f"fi; "
+                f"echo ''; read -p 'Press Enter to close pytest & report window...' _; "
+                f"touch {shlex.quote(str(done_file))}"
+            )
+            print(f"\nOpened Pytest & Report window for {test_target}...")
+            subprocess.Popen(
+                [
+                    terminal,
+                    "--window",
+                    "--geometry=110x30",
+                    f"--title=Pytest & Report ({protocol.upper()})",
+                    "--",
+                    "bash",
+                    "-c",
+                    shell_cmd,
+                ],
+                start_new_session=True,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+            while not done_file.exists():
+                time.sleep(0.25)
+            if sys.stdin.isatty() or os.environ.get("DISPLAY"):
+                launch_log_viewer_popup(client, config)
+            try:
+                last_rc = int(rc_file.read_text(encoding="utf-8").strip())
+            except (OSError, ValueError):
+                last_rc = 0
+        else:
+            env = os.environ.copy()
+            env["PYTHONPATH"] = pythonpath
+            cmd = (
+                [pytest_bin, test_target, "-v", f"--junitxml={xml_path}"]
+                if pytest_bin
+                else [sys.executable, "-m", "pytest", test_target, "-v", f"--junitxml={xml_path}"]
+            )
+            result = subprocess.run(cmd, cwd=str(network_dir), env=env)
+            if xml_path.is_file():
+                subprocess.run(
+                    [
+                        sys.executable,
+                        "-m",
+                        "network.generate_report",
+                        str(xml_path),
+                        str(pdf_path),
+                        "--protocol",
+                        protocol,
+                    ],
+                    cwd=str(network_dir),
+                    env=env,
+                )
+            if sys.stdin.isatty() or os.environ.get("DISPLAY"):
+                launch_log_viewer_popup(client, config)
+            last_rc = result.returncode
 
-    env = os.environ.copy()
-    env["PYTHONPATH"] = pythonpath
-    cmd = (
-        [pytest_bin, test_target, "-v", f"--junitxml={xml_path}"]
-        if pytest_bin
-        else [sys.executable, "-m", "pytest", test_target, "-v", f"--junitxml={xml_path}"]
-    )
-    result = subprocess.run(cmd, cwd=str(network_dir), env=env)
-    if xml_path.is_file():
-        subprocess.run(
-            [
-                sys.executable,
-                "-m",
-                "network.generate_report",
-                str(xml_path),
-                str(pdf_path),
-                "--protocol",
-                protocol,
-            ],
-            cwd=str(network_dir),
-            env=env,
-        )
-    if sys.stdin.isatty() or os.environ.get("DISPLAY"):
-        launch_log_viewer_popup(client, config)
-    return result.returncode
+        if not (sys.stdin.isatty() or os.environ.get("DISPLAY")):
+            break
+
+        retest_wait = launch_fault_retest_popup()
+        if retest_wait is None:
+            break
+        if retest_wait > 0:
+            print(f"\nWaiting {retest_wait}s for convergence/timers before re-running pytest & logs...")
+            time.sleep(retest_wait)
+
+    return last_rc
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -429,6 +445,7 @@ def main(argv: list[str] | None = None) -> int:
             config["routing_protocol"] = protocol
             save_config(config)
             addressing = allocate_custom_addressing(router_names, links, custom_prefix_len)
+            update_canvas_ip_labels(client, project_id, node_map, addressing)
             last_rc = 0
 
             while True:

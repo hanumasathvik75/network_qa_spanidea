@@ -9,10 +9,12 @@ import urllib.request
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from urllib.parse import parse_qs, urlparse
 
 BASE_DIR = Path(__file__).resolve().parent
 STATIC_DIR = BASE_DIR / "static"
 ENV_FILE = BASE_DIR / ".env"
+DEFAULT_REPORTS_DIR = Path("/home/spanidea/network/reports")
 
 ALLOWED_MODELS = ("gemini-3-flash-preview", "gemini-3.1-flash-lite", "gemini-3.1-pro-preview")
 
@@ -115,7 +117,8 @@ class LogChatHandler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_GET(self) -> None:
-        if self.path in ("/", "/index.html"):
+        parsed = urlparse(self.path)
+        if parsed.path in ("/", "/index.html"):
             index_file = STATIC_DIR / "index.html"
             if not index_file.is_file():
                 self.send_error(HTTPStatus.NOT_FOUND, "index.html not found")
@@ -127,8 +130,72 @@ class LogChatHandler(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(body)
             return
-        if self.path == "/api/health":
+        if parsed.path == "/api/health":
             self._send_json(HTTPStatus.OK, {"status": "ok", "models": list(ALLOWED_MODELS)})
+            return
+        if parsed.path == "/api/reports":
+            reports_dir = Path(os.environ.get("QA_REPORTS_DIR", str(DEFAULT_REPORTS_DIR)))
+            xml_files = sorted(
+                reports_dir.glob("*-results.xml"),
+                key=lambda p: p.stat().st_mtime,
+                reverse=True,
+            ) if reports_dir.is_dir() else []
+            logs_dir = reports_dir / "logs"
+            log_files = sorted(p.name for p in logs_dir.glob("*.log")) if logs_dir.is_dir() else []
+            self._send_json(
+                HTTPStatus.OK,
+                {
+                    "reports_dir": str(reports_dir),
+                    "xml_files": [p.name for p in xml_files],
+                    "log_files": log_files,
+                },
+            )
+            return
+        if parsed.path == "/api/pull-latest":
+            reports_dir = Path(os.environ.get("QA_REPORTS_DIR", str(DEFAULT_REPORTS_DIR)))
+            if not reports_dir.is_dir():
+                self._send_json(
+                    HTTPStatus.NOT_FOUND,
+                    {"error": f"Reports directory not found: {reports_dir}"},
+                )
+                return
+            params = parse_qs(parsed.query)
+            requested_xml = (params.get("xml") or [""])[0].strip()
+            xml_files = sorted(
+                reports_dir.glob("*-results.xml"),
+                key=lambda p: p.stat().st_mtime,
+                reverse=True,
+            )
+            xml_path = None
+            if requested_xml:
+                candidate = (reports_dir / Path(requested_xml).name).resolve()
+                if candidate.parent == reports_dir.resolve() and candidate.is_file():
+                    xml_path = candidate
+            elif xml_files:
+                xml_path = xml_files[0]
+
+            logs_dir = reports_dir / "logs"
+            log_paths = sorted(logs_dir.glob("*.log")) if logs_dir.is_dir() else []
+            logs_text = "\n\n".join(
+                p.read_text(encoding="utf-8", errors="replace").rstrip()
+                for p in log_paths
+            )
+            pytest_text = xml_path.read_text(encoding="utf-8", errors="replace") if xml_path else ""
+            if not logs_text and not pytest_text:
+                self._send_json(
+                    HTTPStatus.NOT_FOUND,
+                    {"error": f"No .log or *-results.xml files found in {reports_dir}."},
+                )
+                return
+            self._send_json(
+                HTTPStatus.OK,
+                {
+                    "logs": logs_text,
+                    "pytest_report": pytest_text,
+                    "xml_name": xml_path.name if xml_path else "",
+                    "log_files": [p.name for p in log_paths],
+                },
+            )
             return
         self.send_error(HTTPStatus.NOT_FOUND, "Not found")
 

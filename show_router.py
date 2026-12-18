@@ -393,6 +393,78 @@ def launch_log_viewer_popup(client: GNS3Client, config: dict) -> None:
 SWITCH_PROTOCOLS = ("ospf", "rip", "bgp", "isis", "static", "mpls", "ldp")
 
 
+def prompt_fault_retest_loop() -> int | None:
+    """Pause for manual fault injection (break links/change IPs) and ask wait time for re-test."""
+    while True:
+        print("\n=== Fault Injection & Re-Test ===")
+        print("You can now break links, shut down interfaces, or change router configs.")
+        print("  [1] All done — wait and re-run pytest + collect logs")
+        print("  [Enter / 0] Continue without re-testing")
+
+        choice = input("\nChoose 1 to re-test after changes (or Enter to continue): ").strip()
+        if not choice or choice in {"0"} or choice.casefold() in {"q", "quit", "exit", "done", "n", "no", "skip"}:
+            return None
+        if choice in {"1", "y", "yes"}:
+            while True:
+                raw_wait = input("Wait seconds before re-running pytest [45]: ").strip() or "45"
+                if raw_wait.isdigit() and 0 <= int(raw_wait) <= 300:
+                    return int(raw_wait)
+                print("Enter a number of seconds between 0 and 300.")
+        print(f"Invalid choice {choice!r}. Enter 1 to re-test or press Enter to continue.")
+
+
+def launch_fault_retest_popup() -> int | None:
+    """Pop open a small terminal window waiting for the user to break/change links before re-testing."""
+    terminal = shutil.which("gnome-terminal") if os.environ.get("DISPLAY") else None
+    if not terminal:
+        if sys.stdin.isatty():
+            return prompt_fault_retest_loop()
+        return None
+
+    done_dir = Path(tempfile.mkdtemp(prefix="ocnos_retest_"))
+    done_file = done_dir / "done"
+    wait_file = done_dir / "wait"
+    repo_parent = str(Path(__file__).resolve().parents[1])
+    existing_pp = os.environ.get("PYTHONPATH", "")
+    pythonpath = f"{repo_parent}:{existing_pp}" if existing_pp else repo_parent
+    cmd = (
+        f"PYTHONPATH={shlex.quote(pythonpath)} "
+        f"{shlex.quote(sys.executable)} -m network.show_router "
+        f"--fault-retest --choice-file {shlex.quote(str(wait_file))}; "
+        f"touch {shlex.quote(str(done_file))}"
+    )
+    try:
+        subprocess.Popen(
+            [
+                terminal,
+                "--window",
+                "--geometry=78x16",
+                "--title=Fault Injection & Re-Test",
+                "--",
+                "bash",
+                "-c",
+                cmd,
+            ],
+            start_new_session=True,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+    except OSError:
+        if sys.stdin.isatty():
+            return prompt_fault_retest_loop()
+        return None
+
+    print("\nOpened Fault Injection & Re-Test window. Break/modify links, then click 1 there (or Enter to skip)...")
+    while not done_file.exists():
+        time.sleep(0.25)
+
+    try:
+        raw = wait_file.read_text(encoding="utf-8").strip()
+    except OSError:
+        return None
+    return int(raw) if raw.isdigit() else None
+
+
 def prompt_next_protocol_loop(current_protocol: str) -> str | None:
     """Ask the user whether to switch to another routing protocol or exit."""
     while True:
@@ -474,6 +546,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("router", nargs="?", help="Router name or number (1-6, CE1, PE1, P1, P2, PE2, CE2).")
     parser.add_argument("--menu", action="store_true", help="Launch the interactive 1-8 inspector menu.")
     parser.add_argument("--logs", action="store_true", help="Collect and view logs from all 6 routers.")
+    parser.add_argument("--fault-retest", action="store_true", help="Wait for fault injection and re-run pytest.")
     parser.add_argument("--switch-protocol", action="store_true", help="Prompt to switch to another routing protocol.")
     parser.add_argument("--choice-file", default="", help="Optional file path to write selected protocol.")
     parser.add_argument("--protocol", default="", help="Routing protocol override (ospf/rip).")
@@ -481,6 +554,11 @@ def main(argv: list[str] | None = None) -> int:
 
     config = load_config()
     protocol = str(args.protocol or config.get("routing_protocol", "ospf"))
+    if args.fault_retest:
+        wait_secs = prompt_fault_retest_loop()
+        if args.choice_file:
+            Path(args.choice_file).write_text("" if wait_secs is None else str(wait_secs), encoding="utf-8")
+        return 0
     if args.switch_protocol:
         selected = prompt_next_protocol_loop(protocol)
         if args.choice_file:

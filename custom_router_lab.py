@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections import deque
+from html import escape as xml_escape
 import ipaddress
 import json
 import os
@@ -390,8 +391,8 @@ def ensure_custom_router_nodes(
     for idx, name in enumerate(node_names):
         col = idx % cols
         row = idx // cols
-        x = -420 + col * 360
-        y = -240 + row * 260
+        x = -460 + col * 400
+        y = -260 + row * 280
         if name in by_name:
             node = by_name[name]
             node_id = node["node_id"]
@@ -524,6 +525,7 @@ def allocate_custom_addressing(
         routers_meta[r] = {
             "role": role,
             "router_id": f"{idx}.{idx}.{idx}.{idx}",
+            "loopback": "" if role == "vpc" else f"10.255.0.{idx}/32",
             "isis_net": f"49.0001.0000.0000.{idx:04d}.00",
             "bgp_asn": 65000 + idx,
             "interfaces": interfaces[r],
@@ -535,6 +537,7 @@ def allocate_custom_addressing(
 def _shortest_path_next_hops(
     router_names: list[str],
     link_records: list[dict],
+    routers_meta: dict[str, dict] | None = None,
 ) -> dict[str, list[tuple[str, str]]]:
     """Compute (destination_network, next_hop_ip) static routes for each router via BFS."""
     adj: dict[str, list[tuple[str, str]]] = {r: [] for r in router_names}
@@ -571,6 +574,13 @@ def _shortest_path_next_hops(
                     seen_nets.add(net)
                     break
 
+        if routers_meta:
+            for dst, dst_meta in routers_meta.items():
+                lo_cidr = dst_meta.get("loopback", "")
+                if dst != src and lo_cidr and dst in first_hop and lo_cidr not in seen_nets:
+                    routes_by_router[src].append((lo_cidr, first_hop[dst]))
+                    seen_nets.add(lo_cidr)
+
     return routes_by_router
 
 
@@ -587,13 +597,14 @@ def build_custom_router_configs(
     link_records = addressing["links"]
     routers_meta = addressing["routers"]
     static_routes = (
-        _shortest_path_next_hops(router_names, link_records) if proto == "static" else {}
+        _shortest_path_next_hops(router_names, link_records, routers_meta) if proto == "static" else {}
     )
 
     configs: dict[str, list[str]] = {}
     for router in router_names:
         meta = routers_meta[router]
         role = meta.get("role", "vpc" if router.startswith("VPC") else "router")
+        loopback_cidr = meta.get("loopback", "")
         if_map: dict[str, str] = meta["interfaces"]
         local_nets = [
             link["network"] for link in link_records if link["r1"] == router or link["r2"] == router
@@ -619,6 +630,17 @@ def build_custom_router_configs(
                 cmds.append("ip router isis LAB")
             cmds.extend(["no shutdown", "exit"])
 
+        if loopback_cidr and role != "vpc":
+            cmds.extend(
+                [
+                    "interface lo",
+                    f"ip address {loopback_cidr} secondary",
+                ]
+            )
+            if proto == "isis":
+                cmds.append("ip router isis LAB")
+            cmds.append("exit")
+
         if role == "vpc":
             # VPC host uses a default gateway toward its connected router/switch peer.
             for link in link_records:
@@ -637,11 +659,15 @@ def build_custom_router_configs(
             )
             for net in local_nets:
                 cmds.append(f"network {net} area 0.0.0.0")
+            if loopback_cidr:
+                cmds.append(f"network {loopback_cidr} area 0.0.0.0")
             cmds.append("exit")
         elif proto == "rip":
             cmds.extend(["router rip", "version 2", "redistribute connected"])
             for net in local_nets:
                 cmds.append(f"network {net}")
+            if loopback_cidr:
+                cmds.append(f"network {loopback_cidr}")
             cmds.append("exit")
         elif proto == "isis":
             cmds.extend(
@@ -709,6 +735,7 @@ def format_custom_summary(project_name: str, protocol: str, addressing: dict) ->
     lines.extend(["", "--- Per-Router Configuration ---"])
     for router, meta in routers_meta.items():
         if_str = ", ".join(f"{ifn}={ip}" for ifn, ip in sorted(meta["interfaces"].items())) or "no links"
+        lo_str = f", lo={meta['loopback']}" if meta.get("loopback") else ""
         extra = ""
         if protocol == "ospf":
             extra = f" | router-id={meta['router_id']}"
@@ -716,7 +743,7 @@ def format_custom_summary(project_name: str, protocol: str, addressing: dict) ->
             extra = f" | net={meta['isis_net']}"
         elif protocol == "bgp":
             extra = f" | ASN={meta['bgp_asn']}, router-id={meta['router_id']}"
-        lines.append(f"  {router}: {if_str}{extra}")
+        lines.append(f"  {router}: {if_str}{lo_str}{extra}")
     return "\n".join(lines) + "\n"
 
 
@@ -760,6 +787,146 @@ def launch_custom_summary_popup(project_name: str, protocol: str, addressing: di
     print("\nOpened Custom Topology Summary window. Press Enter there to continue...")
     while not done_file.exists():
         time.sleep(0.25)
+
+
+def _point_to_segment_distance(
+    px: float, py: float, x1: float, y1: float, x2: float, y2: float
+) -> float:
+    """Return shortest distance from point (px, py) to line segment (x1, y1)-(x2, y2)."""
+    dx, dy = x2 - x1, y2 - y1
+    seg_len_sq = dx * dx + dy * dy
+    if seg_len_sq == 0:
+        return ((px - x1) ** 2 + (py - y1) ** 2) ** 0.5
+    t = max(0.0, min(1.0, ((px - x1) * dx + (py - y1) * dy) / seg_len_sq))
+    proj_x = x1 + t * dx
+    proj_y = y1 + t * dy
+    return ((px - proj_x) ** 2 + (py - proj_y) ** 2) ** 0.5
+
+
+def _pick_label_position(
+    router: str,
+    node_x: int,
+    node_y: int,
+    width: int,
+    height: int,
+    node_map: dict[str, dict],
+    links: list[dict],
+) -> tuple[int, int]:
+    """Pick the side around a router that is farthest from all connected link lines."""
+    segments: list[tuple[float, float, float, float]] = []
+    for link in links:
+        n1 = node_map.get(link["r1"])
+        n2 = node_map.get(link["r2"])
+        if n1 and n2:
+            segments.append(
+                (
+                    float(n1.get("x", 0)) + 33,
+                    float(n1.get("y", 0)) + 33,
+                    float(n2.get("x", 0)) + 33,
+                    float(n2.get("y", 0)) + 33,
+                )
+            )
+
+    candidates = [
+        (node_x + 74, node_y + 4),                # Right
+        (node_x - width - 16, node_y + 4),        # Left
+        (node_x + 74, node_y + 62),               # Bottom-right
+        (node_x - width - 16, node_y + 62),       # Bottom-left
+        (node_x + 74, node_y - height + 10),      # Top-right
+        (node_x - width - 16, node_y - height + 10),  # Top-left
+    ]
+    if not segments:
+        return candidates[0]
+
+    best_pos = candidates[0]
+    best_score = -1.0
+    for cx, cy in candidates:
+        center_x = cx + width / 2.0
+        center_y = cy + height / 2.0
+        min_dist = min(
+            _point_to_segment_distance(center_x, center_y, x1, y1, x2, y2)
+            for x1, y1, x2, y2 in segments
+        )
+        if min_dist > best_score:
+            best_score = min_dist
+            best_pos = (cx, cy)
+    return best_pos
+
+
+def update_canvas_ip_labels(
+    client,
+    project_id: str,
+    node_map: dict[str, dict],
+    addressing: dict,
+) -> None:
+    """Draw yellow/gold interface IP note cards on the clearest side of each node on the GNS3 canvas."""
+    existing: dict[str, dict] = {}
+    try:
+        drawings = client.get_json(f"/projects/{project_id}/drawings")
+        if isinstance(drawings, list):
+            for drawing in drawings:
+                svg = str(drawing.get("svg", ""))
+                match = re.search(r'id="gns3-live-note-((?:R|S|VPC)\d+)"', svg)
+                if match:
+                    existing[match.group(1)] = drawing
+    except Exception:
+        pass
+
+    routers_meta = addressing.get("routers", {})
+    links = addressing.get("links", [])
+    for router, meta in routers_meta.items():
+        if_map: dict[str, str] = meta.get("interfaces", {})
+        node = node_map.get(router)
+        if not if_map or not node:
+            continue
+
+        lines = [f"{if_name}: {ip_cidr}" for if_name, ip_cidr in sorted(if_map.items())]
+        if meta.get("loopback"):
+            lines.append(f"lo: {meta['loopback']}")
+        width = max(132, max(len(line) for line in lines) * 6 + 16)
+        height = 24 + 15 * len(lines)
+        body = "".join(
+            f'<text x="7" y="{33 + 15 * idx}" font-family="sans-serif" '
+            f'font-size="9.5" fill="#1f2937">{xml_escape(line)}</text>'
+            for idx, line in enumerate(lines)
+        )
+        svg = (
+            f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}">'
+            f'<g id="gns3-live-note-{router}">'
+            f'<rect x="1" y="1" width="{width - 2}" height="{height - 2}" rx="6" '
+            f'fill="#fffbea" stroke="#d6a928" stroke-width="2"/>'
+            f'<text x="7" y="18" font-family="sans-serif" font-size="10.5" '
+            f'font-weight="bold" fill="#7c4a03">{router} IPs</text>'
+            f'{body}</g></svg>'
+        )
+        label_x, label_y = _pick_label_position(
+            router,
+            int(node.get("x", 0)),
+            int(node.get("y", 0)),
+            width,
+            height,
+            node_map,
+            links,
+        )
+        payload = {
+            "x": label_x,
+            "y": label_y,
+            "z": 2,
+            "locked": True,
+            "rotation": 0,
+            "svg": svg,
+        }
+        try:
+            old = existing.get(router)
+            if old and old.get("drawing_id"):
+                client.put_json(
+                    f"/projects/{project_id}/drawings/{old['drawing_id']}",
+                    json=payload,
+                )
+            else:
+                client.post_json(f"/projects/{project_id}/drawings", json=payload)
+        except Exception as err:
+            print(f"Warning: could not draw IP label for {router} in GNS3: {err}")
 
 
 def save_custom_lab_state(state: dict, path: Path = CUSTOM_STATE_FILE) -> None:

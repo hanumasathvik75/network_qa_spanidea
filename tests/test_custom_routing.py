@@ -61,6 +61,21 @@ def _custom_e2e_pings() -> list[tuple[str, str, str]]:
     return cases
 
 
+def _custom_loopback_pings() -> list[tuple[str, str, str]]:
+    state = _load_state()
+    routers = list(state.get("routers", {}).keys())
+    if len(routers) < 2:
+        return []
+    first = routers[0]
+    cases: list[tuple[str, str, str]] = []
+    for target in routers[1:]:
+        meta = state["routers"][target]
+        lo_cidr = meta.get("loopback", "")
+        if lo_cidr and meta.get("interfaces"):
+            cases.append((first, target, lo_cidr.split("/")[0]))
+    return cases
+
+
 def test_custom_lab_state_exists() -> None:
     state = _load_state()
     if not state:
@@ -144,6 +159,16 @@ def test_custom_direct_link_ping(source: str, destination: str, target_ip: str, 
 
 @pytest.mark.parametrize("source,destination,target_ip", _custom_e2e_pings())
 def test_custom_end_to_end_ping(source: str, destination: str, target_ip: str, gns3_client) -> None:
+    state = _load_state()
+    console = _open_custom_console(gns3_client, state, source)
+    try:
+        _assert_ping_zero_loss(console, source, destination, target_ip)
+    finally:
+        console.close()
+
+
+@pytest.mark.parametrize("source,destination,target_ip", _custom_loopback_pings())
+def test_custom_loopback_ping(source: str, destination: str, target_ip: str, gns3_client) -> None:
     state = _load_state()
     console = _open_custom_console(gns3_client, state, source)
     try:
