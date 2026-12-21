@@ -20,6 +20,7 @@ import requests
 from .api.client import GNS3Client
 from .addressing import ADDRESS_FILE, DEFAULTS, save_interface_addresses, validate_interface_addresses
 from .config import load_config, save_config
+from .log_archive_db import ensure_project_table
 from .custom_router_lab import (
     CUSTOM_PROTOCOLS,
     allocate_custom_addressing,
@@ -347,6 +348,10 @@ def main(argv: list[str] | None = None) -> int:
         project = projects.get_or_create()
         project_id = project["project_id"]
         project = projects.open(project_id)
+        try:
+            ensure_project_table(project_name)
+        except Exception as db_err:
+            logger.warning(f"Could not initialize SQLite log table: {db_err}")
         logger.info(f"Project {project.get('name')} status: {project.get('status', 'open')}.")
         open_project_in_gns3(project_id, project_name)
         # The desktop GUI owns a local controller of its own and may stop the

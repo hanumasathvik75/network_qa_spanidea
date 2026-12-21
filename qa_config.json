@@ -1,7 +1,7 @@
 {
   "controller_url": "http://127.0.0.1:3080",
   "api_prefix": "/v3",
-  "project_name": "4tergter",
+  "project_name": "1ddwqedw",
   "router_template_name": "OcNOS-7.0.0s",
   "router_template_id": "75174f1e-6d04-4da5-a609-f78f13e8e446",
   "router_ram_mb": 1536,
@@ -15,10 +15,12 @@
   "console_command_delay": 0.25,
   "console_commit_delay": 2.0,
   "router_node_ids": {
-    "R1": "233d823e-5f1a-49f6-aaba-e9fd140db014",
-    "R2": "ff161d46-1824-4883-9824-d738f43a9b78",
-    "R3": "a69297d8-a6c9-40ed-9917-50490022fdbe",
-    "R4": "9f6eb349-a256-4165-af87-bd342e9186f0"
+    "CE1": "86ffe4dd-2ca0-4e18-98bf-e296906e1d10",
+    "PE1": "601aa349-ed91-4245-a032-b5a220af1486",
+    "P1": "2360cf65-aca0-4ed8-8e93-55b8a9d2fdcf",
+    "P2": "c515536f-327e-4bcb-84f5-384953f50987",
+    "PE2": "2bdb439a-3f44-444f-a86f-6a3476920306",
+    "CE2": "c89017ee-e576-4c57-80c3-5deb29d86644"
   },
   "routing_protocol": "ospf",
   "interface_addresses": {
@@ -64,11 +66,5 @@
       "PC5": "192.168.100.6"
     }
   },
-  "custom_router_names": [
-    "R1",
-    "R2",
-    "R3",
-    "R4"
-  ],
-  "project_id": "0a37580f-3513-42fd-8777-ac105551b1f5"
+  "project_id": "01353550-4c6e-4a21-a72f-07906fe6b214"
 }

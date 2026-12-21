@@ -3,873 +3,2331 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>LogRCA AI — Network Log &amp; Pytest Root Cause Analyzer</title>
+  <title>LogRCA — Network AI Diagnosis Console</title>
   <style>
     :root {
-      --bg: #070b14;
-      --panel: #0d1424;
-      --panel-2: #111b2e;
-      --border: #1e2d4a;
-      --border-focus: #38bdf8;
-      --text: #e2e8f0;
-      --muted: #94a3b8;
-      --accent: #38bdf8;
-      --accent-2: #6366f1;
-      --emerald: #10b981;
-      --rose: #f43f5e;
-      --amber: #f59e0b;
-      --code-bg: #060a12;
-      --mono: "JetBrains Mono", "Fira Code", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-      --sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      --navy-950: #060e1f;
+      --navy-900: #0a162e;
+      --navy-800: #112244;
+      --navy-border: rgba(148, 163, 184, 0.16);
+
+      --blue-600: #1d4ed8;
+      --blue-500: #2563eb;
+      --blue-400: #3b82f6;
+      --blue-100: #dbeafe;
+      --blue-50: #eff6ff;
+
+      --canvas: #f3f6fb;
+      --surface: #ffffff;
+      --border: #e2e8f0;
+      --border-strong: #cbd5e1;
+
+      --text: #0f172a;
+      --text-2: #334155;
+      --muted: #64748b;
+
+      --green-600: #059669;
+      --green-100: #dcfce7;
+      --green-50: #ecfdf5;
+      --red-600: #dc2626;
+      --red-50: #fef2f2;
+      --amber-500: #f59e0b;
+
+      --code-bg: #111c33;
+      --code-head: #182744;
+
+      --sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      --mono: "JetBrains Mono", "Fira Code", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      --shadow-sm: 0 2px 8px rgba(15, 23, 42, 0.06);
+      --shadow-md: 0 8px 24px rgba(15, 23, 42, 0.08);
     }
 
     * { box-sizing: border-box; margin: 0; padding: 0; }
 
-    body {
+    html, body {
+      height: 100%;
       font-family: var(--sans);
-      background: radial-gradient(circle at top right, #0f1c36 0%, var(--bg) 55%);
+      background: var(--navy-950);
       color: var(--text);
-      height: 100vh;
-      display: flex;
-      flex-direction: column;
+      -webkit-font-smoothing: antialiased;
+      font-size: 13.5px;
       overflow: hidden;
     }
 
-    header {
-      height: 58px;
-      padding: 0 20px;
+    /* ── Outer Navy Frame ── */
+    .shell {
+      display: grid;
+      grid-template-columns: 224px 1fr;
+      grid-template-rows: 62px 1fr;
+      height: 100vh;
+      background:
+        radial-gradient(ellipse at 12% 96%, rgba(37, 99, 235, 0.32), transparent 36%),
+        radial-gradient(ellipse at 70% 0%, rgba(37, 99, 235, 0.16), transparent 40%),
+        var(--navy-950);
+    }
+
+    /* ── Brand (Top-Left) ── */
+    .brand {
+      grid-column: 1;
+      grid-row: 1;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 0 18px;
+      color: #f8fafc;
+    }
+
+    .brand-icon {
+      width: 34px;
+      height: 34px;
+      border-radius: 50%;
+      background: linear-gradient(135deg, #1d4ed8, #0ea5e9);
+      display: grid;
+      place-items: center;
+      color: #fff;
+      box-shadow: 0 0 16px rgba(56, 189, 248, 0.35);
+      flex-shrink: 0;
+    }
+
+    .brand-icon svg { width: 18px; height: 18px; }
+    .brand-text strong { display: block; font-size: 15px; font-weight: 700; letter-spacing: -0.01em; }
+    .brand-text span { display: block; font-size: 10.5px; color: #94a3b8; }
+
+    /* ── Topbar (Top-Right) ── */
+    .topbar {
+      grid-column: 2;
+      grid-row: 1;
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      gap: 10px;
+      padding: 0 22px;
+    }
+
+    .model-pill {
+      height: 36px;
+      background: rgba(17, 34, 68, 0.85);
+      border: 1px solid var(--navy-border);
+      border-radius: 8px;
+      padding: 0 12px;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      color: #e2e8f0;
+      font-size: 12.5px;
+    }
+
+    .model-pill select {
+      background: transparent;
+      border: none;
+      outline: none;
+      color: #f8fafc;
+      font-size: 12.5px;
+      font-weight: 500;
+      cursor: pointer;
+    }
+
+    .model-pill select option { background: #0f172a; color: #f8fafc; }
+
+    .dot-live {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #22c55e;
+      box-shadow: 0 0 8px rgba(34, 197, 94, 0.7);
+      flex-shrink: 0;
+    }
+
+    .dot-live.busy {
+      background: #f59e0b;
+      box-shadow: 0 0 8px rgba(245, 158, 11, 0.8);
+      animation: pulse 1s infinite;
+    }
+
+    @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
+
+    .top-btn {
+      height: 36px;
+      padding: 0 14px;
+      border-radius: 8px;
+      border: 1px solid var(--navy-border);
+      background: rgba(17, 34, 68, 0.75);
+      color: #e2e8f0;
+      font-size: 12.5px;
+      font-weight: 600;
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: all 0.15s ease;
+    }
+
+    .top-btn:hover:not(:disabled) { background: rgba(30, 58, 110, 0.9); }
+    .top-btn:disabled { opacity: 0.55; cursor: not-allowed; }
+    .top-btn svg { width: 15px; height: 15px; }
+
+    .top-btn.primary {
+      background: linear-gradient(135deg, #2563eb, #1d4ed8);
+      border-color: rgba(96, 165, 250, 0.4);
+      color: #fff;
+      box-shadow: 0 4px 12px rgba(37, 99, 235, 0.35);
+    }
+
+    .top-btn.primary:hover:not(:disabled) { background: linear-gradient(135deg, #3b82f6, #2563eb); }
+
+    .avatar-user-top {
+      width: 34px;
+      height: 34px;
+      border-radius: 50%;
+      background: #1e293b;
+      border: 1px solid var(--navy-border);
+      color: #f8fafc;
+      font-weight: 700;
+      font-size: 13px;
+      display: grid;
+      place-items: center;
+      flex-shrink: 0;
+    }
+
+    /* ── Left Sidebar Nav ── */
+    .sidebar {
+      grid-column: 1;
+      grid-row: 2;
+      display: flex;
+      flex-direction: column;
+      padding: 14px 12px 16px;
+      gap: 4px;
+      min-height: 0;
+    }
+
+    .nav-btn {
+      display: flex;
+      align-items: center;
+      gap: 11px;
+      padding: 10px 14px;
+      border-radius: 9px;
+      border: none;
+      background: transparent;
+      color: #cbd5e1;
+      font-size: 13px;
+      font-weight: 500;
+      cursor: pointer;
+      text-align: left;
+      width: 100%;
+      transition: all 0.14s ease;
+    }
+
+    .nav-btn svg { width: 17px; height: 17px; opacity: 0.8; flex-shrink: 0; }
+    .nav-btn:hover { background: rgba(255, 255, 255, 0.06); color: #fff; }
+    .nav-btn.active {
+      background: linear-gradient(90deg, #2563eb, #1d4ed8);
+      color: #fff;
+      font-weight: 600;
+      box-shadow: 0 4px 14px rgba(37, 99, 235, 0.35);
+    }
+    .nav-btn.active svg { opacity: 1; }
+
+    .nav-badge {
+      margin-left: auto;
+      font-size: 10.5px;
+      font-weight: 700;
+      padding: 1px 7px;
+      border-radius: 999px;
+      background: rgba(148, 163, 184, 0.22);
+      color: #f8fafc;
+    }
+
+    .sidebar-status {
+      margin-top: auto;
+      padding: 12px 14px;
+      border-radius: 10px;
+      background: rgba(10, 22, 46, 0.72);
+      border: 1px solid var(--navy-border);
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      font-size: 11.5px;
+      color: #e2e8f0;
+    }
+
+    .sidebar-status .row { display: flex; align-items: center; gap: 8px; font-weight: 600; }
+    .sidebar-status small { color: #64748b; font-size: 10.5px; padding-left: 16px; }
+
+    /* ── Rounded White Main Stage ── */
+    .stage {
+      grid-column: 2;
+      grid-row: 2;
+      background: var(--canvas);
+      border-top-left-radius: 18px;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.8);
+    }
+
+    .view { display: none; flex: 1; min-height: 0; }
+    .view.active { display: flex; }
+
+    /* ── VIEW: RCA Console ── */
+    .console-grid {
+      flex: 1;
+      display: grid;
+      grid-template-columns: 296px 1fr;
+      gap: 14px;
+      padding: 14px;
+      min-height: 0;
+    }
+
+    /* Left Data Panel */
+    .logs-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      box-shadow: var(--shadow-sm);
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+      overflow: hidden;
+    }
+
+    .logs-card-head {
+      padding: 14px 16px 10px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .logs-card-title {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-weight: 700;
+      font-size: 14px;
+      color: var(--text);
+    }
+
+    .logs-card-title svg { width: 17px; height: 17px; color: var(--blue-600); }
+
+    .ready-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 2px 9px;
+      border-radius: 999px;
+      background: var(--green-100);
+      color: var(--green-600);
+      font-size: 11px;
+      font-weight: 700;
+    }
+
+    .panel-tabs {
+      display: flex;
+      padding: 0 16px;
+      gap: 16px;
       border-bottom: 1px solid var(--border);
-      background: rgba(13, 20, 36, 0.85);
-      backdrop-filter: blur(10px);
+    }
+
+    .panel-tab {
+      background: transparent;
+      border: none;
+      border-bottom: 2px solid transparent;
+      padding: 8px 2px;
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--muted);
+      cursor: pointer;
+    }
+
+    .panel-tab.active {
+      color: var(--blue-500);
+      border-bottom-color: var(--blue-500);
+    }
+
+    .logs-scroll {
+      flex: 1;
+      overflow-y: auto;
+      padding: 12px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      min-height: 0;
+    }
+
+    .dropzone {
+      border: 1.5px dashed #93c5fd;
+      background: #f5f9ff;
+      border-radius: 12px;
+      padding: 16px 12px;
+      text-align: center;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .dropzone-icon {
+      width: 38px;
+      height: 38px;
+      border-radius: 50%;
+      background: #dbeafe;
+      color: var(--blue-500);
+      display: grid;
+      place-items: center;
+    }
+
+    .dropzone strong { font-size: 12.5px; color: var(--text); }
+    .dropzone span { font-size: 11px; color: var(--muted); }
+
+    .dz-actions {
+      display: flex;
+      gap: 8px;
+      margin-top: 6px;
+    }
+
+    .dz-btn {
+      height: 30px;
+      padding: 0 11px;
+      border-radius: 7px;
+      border: 1px solid var(--border-strong);
+      background: #fff;
+      color: var(--text-2);
+      font-size: 11.5px;
+      font-weight: 600;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      cursor: pointer;
+    }
+
+    .dz-btn:hover { background: #f8fafc; border-color: var(--blue-400); color: var(--blue-600); }
+    .dz-btn svg { width: 13px; height: 13px; }
+
+    .paste-drawer {
+      display: none;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .paste-drawer.open { display: flex; }
+
+    .paste-drawer textarea {
+      width: 100%;
+      height: 120px;
+      resize: vertical;
+      border: 1px solid var(--border-strong);
+      border-radius: 8px;
+      padding: 9px;
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--text-2);
+      outline: none;
+    }
+
+    .paste-drawer textarea:focus { border-color: var(--blue-500); }
+
+    .section-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--text);
+    }
+
+    .section-head button {
+      border: none;
+      background: none;
+      color: var(--blue-500);
+      font-size: 11.5px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .file-list { display: flex; flex-direction: column; gap: 7px; }
+
+    .file-item {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 9px 10px;
+      border-radius: 9px;
+      border: 1px solid var(--border);
+      background: #fff;
+      cursor: pointer;
+      transition: all 0.12s ease;
+    }
+
+    .file-item:hover { border-color: #93c5fd; background: var(--blue-50); }
+
+    .file-icon {
+      width: 30px;
+      height: 30px;
+      border-radius: 7px;
+      background: var(--blue-50);
+      color: var(--blue-500);
+      display: grid;
+      place-items: center;
+      flex-shrink: 0;
+    }
+
+    .file-icon svg { width: 15px; height: 15px; }
+    .file-meta { min-width: 0; flex: 1; }
+    .file-meta strong { display: block; font-size: 12px; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .file-meta span { display: block; font-size: 10.5px; color: var(--muted); }
+
+    /* Mini Topology Card */
+    .topo-mini {
+      margin: 0 14px 14px;
+      padding: 11px 12px;
+      border-radius: 11px;
+      border: 1px solid var(--border);
+      background: #f8fafc;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      cursor: pointer;
+      transition: all 0.14s ease;
+    }
+
+    .topo-mini:hover { border-color: #60a5fa; background: var(--blue-50); }
+    .topo-mini strong { display: block; font-size: 12px; color: var(--text); }
+    .topo-mini span { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; color: var(--green-600); font-weight: 600; margin-top: 2px; }
+    .topo-mini svg { width: 72px; height: 42px; flex-shrink: 0; }
+
+    /* Right AI Diagnosis Panel */
+    .ai-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      box-shadow: var(--shadow-sm);
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+      overflow: hidden;
+    }
+
+    .ai-banner {
+      padding: 14px 20px;
+      background:
+        radial-gradient(ellipse at 75% 50%, rgba(56, 189, 248, 0.28), transparent 48%),
+        linear-gradient(105deg, #09152b 0%, #0d2247 55%, #071936 100%);
+      color: #fff;
       display: flex;
       align-items: center;
       justify-content: space-between;
       flex-shrink: 0;
     }
 
-    .brand {
-      display: flex;
+    .ai-banner-left { display: flex; align-items: center; gap: 13px; }
+
+    .cube-badge {
+      width: 38px;
+      height: 38px;
+      border-radius: 10px;
+      background: rgba(56, 189, 248, 0.14);
+      border: 1px solid rgba(56, 189, 248, 0.35);
+      display: grid;
+      place-items: center;
+      color: #38bdf8;
+    }
+
+    .ai-banner h2 { font-size: 15.5px; font-weight: 700; letter-spacing: -0.01em; }
+    .ai-banner p { font-size: 11.5px; color: #94a3b8; margin-top: 1px; }
+
+    .live-badge {
+      display: inline-flex;
       align-items: center;
+      gap: 6px;
+      padding: 4px 12px;
+      border-radius: 999px;
+      border: 1px solid rgba(34, 197, 94, 0.45);
+      background: rgba(22, 163, 74, 0.18);
+      color: #86efac;
+      font-size: 11.5px;
+      font-weight: 700;
+    }
+
+    /* Chat Stream */
+    .chat-stream {
+      flex: 1;
+      overflow-y: auto;
+      padding: 18px 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+      background: #f9fbff;
+    }
+
+    /* User Bubble (Right-aligned) */
+    .msg-user-row {
+      display: flex;
+      justify-content: flex-end;
+      align-items: flex-end;
+      gap: 10px;
+    }
+
+    .user-bubble {
+      background: #eef4ff;
+      border: 1px solid #dbeafe;
+      color: #0f172a;
+      padding: 10px 15px;
+      border-radius: 14px 14px 4px 14px;
+      max-width: 72%;
+      font-size: 13px;
+      line-height: 1.45;
+      box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+    }
+
+    .user-bubble .ts {
+      display: block;
+      text-align: right;
+      font-size: 10px;
+      color: #64748b;
+      margin-top: 4px;
+    }
+
+    .avatar-u {
+      width: 30px;
+      height: 30px;
+      border-radius: 50%;
+      background: #0f172a;
+      color: #fff;
+      font-size: 12px;
+      font-weight: 700;
+      display: grid;
+      place-items: center;
+      flex-shrink: 0;
+    }
+
+    /* Assistant Diagnosis Row (Left-aligned) */
+    .msg-ai-row {
+      display: flex;
+      align-items: flex-start;
+      gap: 11px;
+    }
+
+    .avatar-ai {
+      width: 32px;
+      height: 32px;
+      border-radius: 50%;
+      background: linear-gradient(135deg, #2563eb, #0284c7);
+      color: #fff;
+      display: grid;
+      place-items: center;
+      flex-shrink: 0;
+      margin-top: 2px;
+      box-shadow: 0 3px 10px rgba(37, 99, 235, 0.25);
+    }
+
+    .avatar-ai svg { width: 16px; height: 16px; }
+
+    .ai-col { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 9px; }
+
+    .status-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 3px 10px;
+      border-radius: 999px;
+      background: #dcfce7;
+      color: #15803d;
+      font-size: 11.5px;
+      font-weight: 700;
+      width: fit-content;
+    }
+
+    .status-chip.error { background: #fee2e2; color: #b91c1c; }
+
+    .diag-card {
+      background: #ffffff;
+      border: 1px solid var(--border);
+      border-radius: 13px;
+      padding: 16px 18px;
+      box-shadow: var(--shadow-sm);
+      display: flex;
+      flex-direction: column;
+      gap: 13px;
+    }
+
+    .diag-head {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
       gap: 12px;
     }
 
-    .logo {
-      width: 34px;
-      height: 34px;
-      border-radius: 10px;
-      background: linear-gradient(135deg, var(--accent), var(--accent-2));
-      display: grid;
-      place-items: center;
-      font-weight: 800;
-      font-size: 14px;
-      color: #040812;
-      box-shadow: 0 0 18px rgba(56, 189, 248, 0.35);
-    }
-
-    .brand-text h1 {
-      font-size: 15px;
-      font-weight: 700;
-      letter-spacing: 0.2px;
-    }
-
-    .brand-text p {
-      font-size: 11.5px;
-      color: var(--muted);
-    }
-
-    .header-actions {
+    .diag-title {
       display: flex;
       align-items: center;
-      gap: 10px;
+      gap: 7px;
+      font-size: 14px;
+      font-weight: 700;
+      color: var(--text);
     }
 
-    .pill {
+    .diag-body { font-size: 13px; line-height: 1.6; color: var(--text-2); }
+    .diag-body h1, .diag-body h2, .diag-body h3 { font-size: 13.5px; color: var(--text); margin: 10px 0 4px; font-weight: 700; }
+    .diag-body h1:first-child, .diag-body h2:first-child, .diag-body h3:first-child { margin-top: 0; }
+    .diag-body p { margin: 5px 0; }
+    .diag-body ul, .diag-body ol { margin: 5px 0 8px 18px; }
+    .diag-body li { margin: 2px 0; }
+    .diag-body code { font-family: var(--mono); font-size: 11.5px; background: #f1f5f9; padding: 1px 5px; border-radius: 4px; color: #0f172a; }
+    .diag-body table { width: 100%; border-collapse: collapse; margin: 8px 0; font-size: 12px; }
+    .diag-body th, .diag-body td { border: 1px solid var(--border); padding: 6px 9px; text-align: left; }
+    .diag-body th { background: #f8fafc; font-weight: 600; color: var(--text); }
+
+    /* Side-by-side Evidence & Fix Cards */
+    .split-boxes {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+    }
+
+    .sub-box {
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px;
+      background: #f8fafc;
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+      min-width: 0;
+    }
+
+    .sub-box-title {
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--text);
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .dark-code {
+      position: relative;
+      background: var(--code-bg);
+      color: #e2e8f0;
+      border-radius: 8px;
+      padding: 10px 34px 10px 12px;
+      font-family: var(--mono);
+      font-size: 11.5px;
+      line-height: 1.5;
+      overflow-x: auto;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+
+    .dark-code .copy-mini {
+      position: absolute;
+      top: 7px;
+      right: 7px;
+      width: 24px;
+      height: 24px;
+      border-radius: 5px;
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      background: rgba(255, 255, 255, 0.08);
+      color: #cbd5e1;
+      font-size: 10px;
+      cursor: pointer;
+      display: grid;
+      place-items: center;
+    }
+
+    .dark-code .copy-mini:hover { background: rgba(255, 255, 255, 0.2); color: #fff; }
+
+    /* Embedded Network Topology Box */
+    .topo-box {
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      background: #f8fafc;
+      padding: 11px 14px;
+    }
+
+    .topo-box-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--text);
+      margin-bottom: 6px;
+    }
+
+    .topo-box svg { width: 100%; height: auto; display: block; }
+
+    /* Action Pills below Diagnosis */
+    .action-pills {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .action-pill {
+      height: 32px;
+      padding: 0 12px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: #fff;
+      color: var(--text-2);
+      font-size: 12px;
+      font-weight: 600;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      cursor: pointer;
+      box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
+      transition: all 0.12s ease;
+    }
+
+    .action-pill:hover { border-color: #60a5fa; color: var(--blue-600); background: var(--blue-50); }
+
+    .suggest-banner {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 11px 14px;
+      border-radius: 10px;
+      border: 1px solid #dbeafe;
+      background: #eef4ff;
+      cursor: pointer;
+      transition: all 0.12s ease;
+    }
+
+    .suggest-banner:hover { background: #e0ecff; border-color: #93c5fd; }
+    .suggest-banner strong { display: block; font-size: 12.5px; color: #0f172a; }
+    .suggest-banner span { display: block; font-size: 11px; color: #475569; margin-top: 1px; }
+
+    /* Welcome Card */
+    .welcome-box {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      max-width: 780px;
+    }
+
+    /* Composer */
+    .composer-wrap {
+      padding: 11px 16px;
+      background: #ffffff;
+      border-top: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-shrink: 0;
+    }
+
+    .composer-box {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      background: #f8fafc;
+      border: 1px solid var(--border-strong);
+      border-radius: 10px;
+      padding: 0 10px;
+      height: 44px;
+    }
+
+    .composer-box:focus-within {
+      border-color: var(--blue-500);
+      background: #fff;
+      box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
+    }
+
+    .composer-box input {
+      flex: 1;
+      border: none;
+      outline: none;
+      background: transparent;
+      font-size: 13px;
+      color: var(--text);
+    }
+
+    .icon-btn {
+      width: 30px;
+      height: 30px;
+      border-radius: 7px;
+      border: none;
+      background: transparent;
+      color: #64748b;
+      display: grid;
+      place-items: center;
+      cursor: pointer;
+    }
+
+    .icon-btn:hover { background: #e2e8f0; color: var(--text); }
+
+    .send-btn {
+      width: 44px;
+      height: 44px;
+      border-radius: 10px;
+      border: none;
+      background: linear-gradient(135deg, #2563eb, #1d4ed8);
+      color: #fff;
+      display: grid;
+      place-items: center;
+      cursor: pointer;
+      box-shadow: 0 3px 10px rgba(37, 99, 235, 0.3);
+      flex-shrink: 0;
+    }
+
+    .send-btn:disabled { opacity: 0.55; cursor: not-allowed; }
+    .send-btn svg { width: 18px; height: 18px; }
+
+    /* Secondary Views (Dashboard / Data Sources) */
+    .pad-view {
+      flex: 1;
+      overflow-y: auto;
+      padding: 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+      width: 100%;
+    }
+
+    .kpi-row {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 14px;
+    }
+
+    .kpi {
+      background: #fff;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 15px 16px;
+      box-shadow: var(--shadow-sm);
+    }
+
+    .kpi label { font-size: 11.5px; color: var(--muted); font-weight: 600; display: block; }
+    .kpi strong { font-size: 22px; color: var(--text); display: block; margin: 4px 0 2px; }
+    .kpi small { font-size: 11px; color: var(--muted); }
+
+    .data-split {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 14px;
+      flex: 1;
+      min-height: 380px;
+    }
+
+    .data-card {
+      background: #fff;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      box-shadow: var(--shadow-sm);
+    }
+
+    .data-card-head {
+      padding: 12px 16px;
+      border-bottom: 1px solid var(--border);
+      font-weight: 700;
+      font-size: 13px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .data-card textarea {
+      flex: 1;
+      border: none;
+      outline: none;
+      padding: 14px;
+      font-family: var(--mono);
+      font-size: 11.5px;
+      line-height: 1.5;
+      color: var(--text-2);
+      resize: none;
+    }
+
+    .spinner {
+      width: 14px;
+      height: 14px;
+      border: 2px solid #cbd5e1;
+      border-top-color: var(--blue-600);
+      border-radius: 50%;
+      animation: spin 0.7s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    .toast {
+      position: fixed;
+      bottom: 20px;
+      right: 20px;
+      background: #0f172a;
+      color: #fff;
+      padding: 10px 14px;
+      border-radius: 8px;
+      font-size: 12px;
+      font-weight: 500;
+      box-shadow: var(--shadow-md);
+      opacity: 0;
+      transform: translateY(8px);
+      pointer-events: none;
+      transition: all 0.2s ease;
+      z-index: 100;
+    }
+    .toast.show { opacity: 1; transform: translateY(0); }
+
+    /* Speedometer Gauges */
+    .gauge-row {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 14px;
+    }
+
+    .gauge-card {
+      background: #fff;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 16px 20px;
+      box-shadow: var(--shadow-sm);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+    }
+
+    .gauge-info strong {
+      display: block;
+      font-size: 14px;
+      color: var(--text);
+      margin-bottom: 4px;
+    }
+
+    .gauge-info span {
+      display: block;
+      font-size: 12px;
+      color: var(--muted);
+      line-height: 1.45;
+    }
+
+    .gauge-svg {
+      width: 170px;
+      height: 102px;
+      flex-shrink: 0;
+    }
+
+    .conf-gauge {
       display: inline-flex;
       align-items: center;
       gap: 7px;
-      padding: 5px 11px;
-      border-radius: 999px;
       font-size: 12px;
-      border: 1px solid var(--border);
-      background: var(--panel-2);
+      font-weight: 600;
       color: var(--muted);
+      flex-shrink: 0;
     }
 
-    .dot {
-      width: 8px;
-      height: 8px;
-      border-radius: 50%;
-      background: var(--emerald);
-      box-shadow: 0 0 8px var(--emerald);
-    }
-
-    .dot.busy {
-      background: var(--amber);
-      box-shadow: 0 0 8px var(--amber);
-      animation: pulse 1s infinite;
-    }
-
-    @keyframes pulse {
-      0%, 100% { opacity: 1; }
-      50% { opacity: 0.35; }
-    }
-
-    select, button {
-      font-family: inherit;
-    }
-
-    .model-select {
-      background: var(--panel-2);
+    .conf-gauge strong {
       color: var(--text);
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      padding: 6px 10px;
       font-size: 12.5px;
-      outline: none;
-      cursor: pointer;
     }
 
-    .model-select:focus {
-      border-color: var(--border-focus);
+    .console-grid.logs-hidden {
+      grid-template-columns: 1fr;
     }
 
-    .btn-ghost {
-      background: transparent;
-      color: var(--muted);
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      padding: 6px 12px;
-      font-size: 12.5px;
-      cursor: pointer;
-      transition: all 0.15s ease;
+    .console-grid.logs-hidden .logs-card {
+      display: none;
     }
 
-    .btn-ghost:hover {
+    .console-grid.logs-hidden .logs-card {
+      display: none;
+    }
+
+    /* Dark Theme (Executive Slate) */
+    body.dark .stage {
+      background: #0b1220;
+      box-shadow: none;
+    }
+    body.dark .ai-card,
+    body.dark .logs-card,
+    body.dark .diag-card,
+    body.dark .kpi,
+    body.dark .gauge-card,
+    body.dark .data-card,
+    body.dark .file-item {
+      background: #111b30;
+      border-color: #22324f;
+      color: #e2e8f0;
+    }
+    body.dark .chat-stream { background: #0d1628; }
+    body.dark .composer-wrap { background: #111b30; border-top-color: #22324f; }
+    body.dark .composer-box { background: #0b1220; border-color: #293c5e; }
+    body.dark .composer-box input { color: #f8fafc; }
+    body.dark .diag-title,
+    body.dark .diag-body h1,
+    body.dark .diag-body h2,
+    body.dark .diag-body h3,
+    body.dark .kpi strong,
+    body.dark .gauge-info strong,
+    body.dark .topo-box-head,
+    body.dark .logs-card-title,
+    body.dark .file-meta strong,
+    body.dark .topo-mini strong,
+    body.dark .data-card-head { color: #f1f5f9; }
+    body.dark .diag-body,
+    body.dark .diag-body td { color: #cbd5e1; border-color: #22324f; }
+    body.dark .diag-body th { background: #17243e; color: #f8fafc; border-color: #22324f; }
+    body.dark .diag-body code { background: #1a2946; color: #93c5fd; }
+    body.dark .topo-box,
+    body.dark .topo-mini { background: #0f192d; border-color: #22324f; }
+    body.dark .action-pill { background: #15223b; border-color: #293c5e; color: #e2e8f0; }
+    body.dark .action-pill:hover { background: #1d3258; border-color: #3b82f6; }
+    body.dark .suggest-banner { background: #132544; border-color: #2563eb; }
+    body.dark .suggest-banner strong { color: #f8fafc; }
+    body.dark .suggest-banner span { color: #94a3b8; }
+    body.dark .user-bubble { background: #1b325c; border-color: #2b4c87; color: #f8fafc; }
+    body.dark .user-bubble .ts { color: #93c5fd; }
+    body.dark .paste-drawer textarea,
+    body.dark .data-card textarea { background: #0b1220; color: #e2e8f0; border-color: #293c5e; }
+    body.dark .panel-tabs { border-bottom-color: #22324f; }
+    body.dark .dz-btn { background: #15223b; border-color: #293c5e; color: #e2e8f0; }
+    body.dark .data-card-head { border-bottom-color: #22324f; }
+    body.dark svg text[fill="#0f172a"] { fill: #f1f5f9; }
+
+    body.dark svg text[fill="#0f172a"] { fill: #f1f5f9; }
+
+    /* Clickable SVG Router Nodes */
+    .topo-node-btn { cursor: pointer; transition: opacity 0.12s ease; }
+    .topo-node-btn:hover rect { filter: brightness(1.15); }
+    .topo-node-btn:hover { opacity: 0.92; }
+
+    /* Slide-Over Router Inspector Drawer */
+    .drawer-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(6, 14, 31, 0.45);
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.2s ease;
+      z-index: 90;
+    }
+    .drawer-backdrop.open { opacity: 1; pointer-events: auto; }
+
+    .router-drawer {
+      position: fixed;
+      top: 0;
+      right: 0;
+      width: 420px;
+      max-width: 92vw;
+      height: 100vh;
+      background: var(--surface);
       color: var(--text);
-      border-color: var(--accent);
-      background: rgba(56, 189, 248, 0.08);
-    }
-
-    main {
-      flex: 1;
-      display: grid;
-      grid-template-columns: 430px 1fr;
-      min-height: 0;
-    }
-
-    .sidebar {
-      border-right: 1px solid var(--border);
-      background: rgba(13, 20, 36, 0.72);
-      padding: 16px;
+      border-left: 1px solid var(--border);
+      box-shadow: -8px 0 32px rgba(15, 23, 42, 0.16);
+      transform: translateX(100%);
+      transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+      z-index: 95;
       display: flex;
       flex-direction: column;
-      gap: 14px;
-      min-height: 0;
-      overflow-y: auto;
     }
+    .router-drawer.open { transform: translateX(0); }
+    body.dark .router-drawer { background: #0f172a; border-left-color: #22324f; color: #f1f5f9; }
 
-    .pull-bar {
-      background: var(--panel-2);
-      border: 1px solid var(--border);
-      border-radius: 12px;
-      padding: 10px 12px;
-      display: flex;
-      gap: 8px;
-      align-items: center;
-    }
-
-    .pull-bar select {
-      flex: 1;
-      min-width: 0;
-      background: var(--code-bg);
-      color: var(--text);
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      padding: 7px 9px;
-      font-size: 12px;
-      outline: none;
-    }
-
-    .btn-pull {
-      background: rgba(16, 185, 129, 0.14);
-      color: #34d399;
-      border: 1px solid rgba(16, 185, 129, 0.45);
-      border-radius: 8px;
-      padding: 7px 12px;
-      font-size: 12px;
-      font-weight: 700;
-      cursor: pointer;
-      white-space: nowrap;
-      transition: all 0.15s ease;
-    }
-
-    .btn-pull:hover {
-      background: rgba(16, 185, 129, 0.24);
-    }
-
-    .input-card {
-      background: var(--panel-2);
-      border: 1px solid var(--border);
-      border-radius: 12px;
-      padding: 12px;
-      display: flex;
-      flex-direction: column;
-      gap: 8px;
-      flex: 1;
-      min-height: 185px;
-    }
-
-    .card-head {
+    .drawer-head {
+      padding: 16px 20px;
+      background: linear-gradient(105deg, #09152b 0%, #112a57 100%);
+      color: #fff;
       display: flex;
       align-items: center;
       justify-content: space-between;
+      gap: 10px;
+      flex-shrink: 0;
+    }
+    .drawer-head h3 { font-size: 16px; font-weight: 700; display: flex; align-items: center; gap: 8px; }
+    .drawer-head small { display: block; font-size: 11px; color: #94a3b8; margin-top: 2px; }
+    .drawer-close {
+      width: 30px; height: 30px; border-radius: 7px; border: 1px solid rgba(255,255,255,0.2);
+      background: rgba(255,255,255,0.08); color: #fff; cursor: pointer; font-size: 15px;
+    }
+    .drawer-close:hover { background: rgba(255,255,255,0.2); }
+
+    .drawer-body {
+      flex: 1;
+      overflow-y: auto;
+      padding: 16px 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+    .drawer-sec h4 {
+      font-size: 11.5px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--muted);
+      margin-bottom: 8px;
+    }
+    .drawer-kpis {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
       gap: 8px;
     }
-
-    .card-title {
-      font-size: 12.5px;
-      font-weight: 600;
-      display: flex;
-      align-items: center;
-      gap: 7px;
-    }
-
-    .badge {
-      font-size: 10.5px;
-      padding: 2px 7px;
-      border-radius: 999px;
-      background: rgba(56, 189, 248, 0.14);
-      color: var(--accent);
-      font-weight: 600;
-    }
-
-    .badge.opt {
-      background: rgba(148, 163, 184, 0.14);
-      color: var(--muted);
-    }
-
-    .mini-actions {
-      display: flex;
-      align-items: center;
-      gap: 6px;
-    }
-
-    .mini-btn {
-      background: rgba(255, 255, 255, 0.04);
-      color: var(--muted);
-      border: 1px solid var(--border);
-      border-radius: 6px;
-      padding: 3px 8px;
-      font-size: 11px;
-      cursor: pointer;
-    }
-
-    .mini-btn:hover {
-      color: var(--text);
-      border-color: var(--accent);
-    }
-
-    textarea.paste-box {
-      width: 100%;
-      flex: 1;
-      min-height: 110px;
-      resize: none;
-      background: var(--code-bg);
-      color: #cbd5e1;
+    .drawer-kpi {
       border: 1px solid var(--border);
       border-radius: 8px;
       padding: 10px;
+      text-align: center;
+      background: var(--canvas);
+    }
+    body.dark .drawer-kpi { background: #16233d; border-color: #243554; }
+    .drawer-kpi strong { display: block; font-size: 18px; color: var(--text); }
+    body.dark .drawer-kpi strong { color: #f8fafc; }
+    .drawer-kpi span { font-size: 10.5px; color: var(--muted); font-weight: 600; }
+
+    .drawer-table { width: 100%; border-collapse: collapse; font-size: 11.5px; }
+    .drawer-table th, .drawer-table td { border: 1px solid var(--border); padding: 6px 8px; text-align: left; }
+    .drawer-table th { background: #f8fafc; font-weight: 600; }
+    body.dark .drawer-table th { background: #16233d; border-color: #243554; color: #e2e8f0; }
+    body.dark .drawer-table td { border-color: #243554; color: #cbd5e1; }
+
+    .pill-up { background: #dcfce7; color: #15803d; padding: 1px 6px; border-radius: 999px; font-weight: 700; font-size: 10.5px; }
+    .pill-down { background: #fee2e2; color: #b91c1c; padding: 1px 6px; border-radius: 999px; font-weight: 700; font-size: 10.5px; }
+
+    .drawer-events {
       font-family: var(--mono);
-      font-size: 11.5px;
-      line-height: 1.45;
-      outline: none;
+      font-size: 10.5px;
+      background: #0f172a;
+      color: #cbd5e1;
+      padding: 10px;
+      border-radius: 8px;
+      line-height: 1.5;
+      max-height: 160px;
+      overflow-y: auto;
+      white-space: pre-wrap;
+      word-break: break-word;
     }
 
-    textarea.paste-box:focus {
-      border-color: var(--border-focus);
+    .drawer-events {
+      font-family: var(--mono);
+      font-size: 10.5px;
+      background: #0f172a;
+      color: #cbd5e1;
+      padding: 10px;
+      border-radius: 8px;
+      line-height: 1.5;
+      max-height: 160px;
+      overflow-y: auto;
+      white-space: pre-wrap;
+      word-break: break-word;
     }
 
-    .meta-line {
-      font-size: 11px;
-      color: var(--muted);
-      display: flex;
-      justify-content: space-between;
+    /* HLD Architecture View */
+    .hld-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      box-shadow: var(--shadow-sm);
+      overflow: hidden;
     }
-
-    .btn-primary {
-      background: linear-gradient(135deg, var(--accent), var(--accent-2));
-      color: #050a14;
-      font-weight: 700;
-      font-size: 13.5px;
-      border: none;
-      border-radius: 10px;
-      padding: 12px 16px;
-      cursor: pointer;
+    body.dark .hld-card { background: #111b30; border-color: #22324f; }
+    .hld-head {
+      padding: 14px 20px;
+      border-bottom: 1px solid var(--border);
       display: flex;
       align-items: center;
-      justify-content: center;
-      gap: 8px;
-      box-shadow: 0 6px 20px rgba(56, 189, 248, 0.22);
-      transition: transform 0.12s ease, opacity 0.15s ease;
+      justify-content: space-between;
+      gap: 12px;
     }
-
-    .btn-primary:hover:not(:disabled) {
-      transform: translateY(-1px);
+    body.dark .hld-head { border-bottom-color: #22324f; }
+    .hld-head h2 { font-size: 15.5px; font-weight: 700; color: var(--text); }
+    body.dark .hld-head h2 { color: #f8fafc; }
+    .hld-head p { font-size: 12px; color: var(--muted); margin-top: 2px; }
+    .hld-canvas {
+      padding: 18px;
+      overflow-x: auto;
+      background: #f8fafc;
     }
-
-    .btn-primary:disabled {
-      opacity: 0.55;
-      cursor: not-allowed;
-    }
-
-    .chat-pane {
-      display: flex;
-      flex-direction: column;
-      min-height: 0;
-      background: rgba(7, 11, 20, 0.5);
-    }
-
-    .messages {
-      flex: 1;
-      overflow-y: auto;
-      padding: 22px 26px;
-      display: flex;
-      flex-direction: column;
-      gap: 18px;
-    }
-
-    .welcome {
-      margin: auto;
-      max-width: 620px;
-      text-align: center;
-      background: var(--panel);
-      border: 1px solid var(--border);
-      border-radius: 16px;
-      padding: 28px;
-    }
-
-    .welcome h2 {
-      font-size: 20px;
-      margin-bottom: 8px;
-    }
-
-    .welcome p {
-      color: var(--muted);
-      font-size: 13.5px;
-      line-height: 1.6;
-      margin-bottom: 18px;
-    }
-
-    .chips {
+    body.dark .hld-canvas { background: #0b1220; }
+    .hld-canvas svg { width: 100%; min-width: 920px; height: auto; display: block; }
+    .hld-legend {
+      padding: 12px 20px;
+      border-top: 1px solid var(--border);
       display: flex;
       flex-wrap: wrap;
-      justify-content: center;
-      gap: 8px;
-    }
-
-    .chip {
-      background: var(--panel-2);
-      border: 1px solid var(--border);
-      color: var(--text);
-      padding: 7px 12px;
-      border-radius: 999px;
-      font-size: 12px;
-      cursor: pointer;
-      transition: all 0.15s ease;
-    }
-
-    .chip:hover {
-      border-color: var(--accent);
-      background: rgba(56, 189, 248, 0.1);
-    }
-
-    .msg {
-      max-width: 900px;
-      width: 100%;
-      margin: 0 auto;
-      display: flex;
-      flex-direction: column;
-      gap: 6px;
-    }
-
-    .msg-role {
-      font-size: 11px;
-      font-weight: 700;
-      text-transform: uppercase;
-      letter-spacing: 0.6px;
+      gap: 14px;
+      font-size: 11.5px;
       color: var(--muted);
     }
+    body.dark .hld-legend { border-top-color: #22324f; }
+    .hld-legend span { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; }
+    .hld-dot { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
 
-    .msg.user .msg-role { color: var(--accent); }
-    .msg.assistant .msg-role { color: var(--emerald); }
-
-    .bubble {
-      background: var(--panel);
-      border: 1px solid var(--border);
-      border-radius: 12px;
-      padding: 15px 18px;
-      font-size: 13.5px;
-      line-height: 1.65;
-    }
-
-    .msg.user .bubble {
-      background: rgba(56, 189, 248, 0.08);
-      border-color: rgba(56, 189, 248, 0.25);
-    }
-
-    .msg.error .bubble {
-      background: rgba(244, 63, 94, 0.09);
-      border-color: rgba(244, 63, 94, 0.4);
-      color: #fecdd3;
-    }
-
-    .bubble h1, .bubble h2, .bubble h3 {
-      margin: 12px 0 6px;
-      color: #f8fafc;
-      font-size: 15px;
-    }
-
-    .bubble h1:first-child, .bubble h2:first-child, .bubble h3:first-child {
-      margin-top: 0;
-    }
-
-    .bubble ul, .bubble ol {
-      margin: 6px 0 10px 20px;
-    }
-
-    .bubble li { margin: 4px 0; }
-
-    .bubble p { margin: 6px 0; }
-
-    .bubble code {
-      font-family: var(--mono);
-      font-size: 12px;
-      background: rgba(255, 255, 255, 0.07);
-      padding: 1px 5px;
-      border-radius: 4px;
-      color: #7dd3fc;
-    }
-
-    .code-wrap {
-      position: relative;
-      margin: 10px 0;
-      border-radius: 9px;
-      overflow: hidden;
-      border: 1px solid var(--border);
-      background: var(--code-bg);
-    }
-
-    .code-top {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      padding: 5px 10px;
-      background: #0b1220;
-      border-bottom: 1px solid var(--border);
-      font-size: 11px;
-      color: var(--muted);
-      font-family: var(--mono);
-    }
-
-    .copy-btn {
-      background: transparent;
-      border: 1px solid var(--border);
-      color: var(--muted);
-      font-size: 11px;
-      padding: 2px 8px;
-      border-radius: 5px;
-      cursor: pointer;
-    }
-
-    .copy-btn:hover { color: var(--text); border-color: var(--accent); }
-
-    .code-wrap pre {
-      padding: 11px 12px;
-      overflow-x: auto;
-      font-family: var(--mono);
-      font-size: 12px;
-      line-height: 1.5;
-      color: #e2e8f0;
-    }
-
-    .bubble table {
-      width: 100%;
-      border-collapse: collapse;
-      margin: 10px 0;
-      font-size: 12.5px;
-    }
-
-    .bubble th, .bubble td {
-      border: 1px solid var(--border);
-      padding: 7px 10px;
-      text-align: left;
-    }
-
-    .bubble th {
-      background: var(--panel-2);
-      color: var(--accent);
-    }
-
-    .composer {
-      border-top: 1px solid var(--border);
-      background: rgba(13, 20, 36, 0.88);
-      padding: 14px 24px;
-      display: flex;
-      gap: 10px;
-      align-items: flex-end;
-    }
-
-    .composer textarea {
-      flex: 1;
-      resize: none;
-      height: 44px;
-      max-height: 140px;
-      background: var(--code-bg);
-      color: var(--text);
-      border: 1px solid var(--border);
-      border-radius: 10px;
-      padding: 11px 14px;
-      font-family: inherit;
-      font-size: 13.5px;
-      outline: none;
-    }
-
-    .composer textarea:focus { border-color: var(--border-focus); }
-
-    .send-btn {
-      height: 44px;
-      padding: 0 18px;
-      border-radius: 10px;
-      border: none;
-      background: var(--accent);
-      color: #040812;
-      font-weight: 700;
-      font-size: 13px;
-      cursor: pointer;
-    }
-
-    .send-btn:disabled { opacity: 0.5; cursor: not-allowed; }
-
-    ::-webkit-scrollbar { width: 8px; height: 8px; }
-    ::-webkit-scrollbar-track { background: transparent; }
-    ::-webkit-scrollbar-thumb { background: #1e2d4a; border-radius: 999px; }
-
-    @media (max-width: 960px) {
-      main { grid-template-columns: 1fr; grid-template-rows: 46% 54%; }
-      .sidebar { border-right: none; border-bottom: 1px solid var(--border); }
+    @media (max-width: 1080px) {
+      .console-grid { grid-template-columns: 260px 1fr; }
+      .split-boxes { grid-template-columns: 1fr; }
+      .kpi-row { grid-template-columns: repeat(2, 1fr); }
+      .gauge-row { grid-template-columns: 1fr; }
+      .data-split { grid-template-columns: 1fr; }
     }
   </style>
 </head>
 <body>
-  <header>
+  <div class="shell">
+    <!-- Top Left Brand -->
     <div class="brand">
-      <div class="logo">RCA</div>
+      <div class="brand-icon">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round">
+          <path d="M4 12v0M8 8v8M12 4v16M16 9v6M20 12v0"/>
+        </svg>
+      </div>
       <div class="brand-text">
-        <h1>LogRCA AI</h1>
-        <p>Dedicated Router Log &amp; Pytest Root-Cause Analyzer</p>
+        <strong>LogRCA</strong>
+        <span>Network QA Console</span>
       </div>
     </div>
-    <div class="header-actions">
-      <div class="pill">
-        <span class="dot" id="statusDot"></span>
-        <span id="statusText">Ready</span>
-      </div>
-      <select id="modelSelect" class="model-select" title="Select Gemini Model">
-        <option value="gemini-3-flash-preview">gemini-3-flash-preview (Recommended)</option>
-        <option value="gemini-3.1-flash-lite">gemini-3.1-flash-lite (Fast)</option>
-        <option value="gemini-3.1-pro-preview">gemini-3.1-pro-preview (Deep RCA)</option>
-      </select>
-      <button class="btn-ghost" id="newChatBtn">New Session</button>
-    </div>
-  </header>
 
-  <main>
-    <aside class="sidebar">
-      <div class="pull-bar">
-        <select id="reportSelect" title="Select pytest XML report from Network QA">
-          <option value="">Latest pytest XML (auto)</option>
+    <!-- Top Action Bar -->
+    <header class="topbar">
+      <div class="model-pill" title="Load full chronological log history from SQLite router_logs.db">
+        <span>Project:</span>
+        <select id="projectSelect">
+          <option value="">Manual Paste (no DB project)</option>
         </select>
-        <button class="btn-pull" id="pullLatestBtn" type="button">Pull Latest QA</button>
+        <button id="refreshProjectsBtn" type="button" title="Refresh projects from router_logs.db" style="border:none;background:transparent;color:#93c5fd;cursor:pointer;font-size:13px;padding:0 2px;">↻</button>
       </div>
-      <div class="input-card">
-        <div class="card-head">
-          <div class="card-title">Router Logs <span class="badge">Required / Recommended</span></div>
-          <div class="mini-actions">
-            <label class="mini-btn" style="cursor:pointer;">
-              Upload .log
-              <input type="file" id="logFileInput" accept=".log,.txt" multiple hidden />
-            </label>
-            <button class="mini-btn" id="clearLogsBtn">Clear</button>
-          </div>
-        </div>
-        <textarea
-          id="logsInput"
-          class="paste-box"
-          placeholder="Paste full router logs here (e.g., CE1..CE2 show logging logfile, show logging cli, show ip interface brief, show ip route, show running-config)..."
-        ></textarea>
-        <div class="meta-line">
-          <span id="logsStats">0 lines · 0 chars</span>
-          <span>Supports multi-file .log upload</span>
-        </div>
+      <div class="model-pill">
+        <span class="dot-live" id="statusDot"></span>
+        <span>Model:</span>
+        <select id="modelSelect" title="Select Gemini Model">
+          <option value="gemini-3-flash-preview">Gemini 3 Flash</option>
+          <option value="gemini-3.1-flash-lite">Gemini 3.1 Flash Lite</option>
+          <option value="gemini-3.1-pro-preview">Gemini 3.1 Pro</option>
+        </select>
       </div>
-
-      <div class="input-card">
-        <div class="card-head">
-          <div class="card-title">Pytest Report <span class="badge opt">Optional</span></div>
-          <div class="mini-actions">
-            <label class="mini-btn" style="cursor:pointer;">
-              Upload .xml/.txt
-              <input type="file" id="pytestFileInput" accept=".xml,.txt,.log" hidden />
-            </label>
-            <button class="mini-btn" id="clearPytestBtn">Clear</button>
-          </div>
-        </div>
-        <textarea
-          id="pytestInput"
-          class="paste-box"
-          placeholder="Paste pytest terminal output or JUnit XML results here..."
-        ></textarea>
-        <div class="meta-line">
-          <span id="pytestStats">0 lines · 0 chars</span>
-          <span>Correlates test failures with logs</span>
-        </div>
-      </div>
-
-      <button class="btn-primary" id="analyzeBtn">
-        <span>Analyze Root Cause</span>
+      <button class="top-btn" id="themeToggleBtn" type="button" title="Toggle Light / Dark theme">
+        🌙 Dark
       </button>
+      <button class="top-btn" id="toggleLogsBtn" type="button" title="Show or hide the raw Logs &amp; Pytest panel">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+        Enable Logs
+      </button>
+      <button class="top-btn" id="runPytestBtn" type="button" title="Run pytest on the active project and attach results">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+        Run Pytest
+      </button>
+      <button class="top-btn primary" id="analyzeTopBtn" type="button" title="Analyze selected project or pasted logs">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+        Analyze
+      </button>
+      <button class="top-btn" id="newChatBtn" type="button">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+        New Session
+      </button>
+      <div class="avatar-user-top">S</div>
+    </header>
+
+    <!-- Left Navigation -->
+    <aside class="sidebar">
+      <button class="nav-btn active" data-view="workspace">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+        RCA Console
+      </button>
+      <button class="nav-btn" data-view="dashboard">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
+        Dashboard
+      </button>
+      <button class="nav-btn" data-view="sources">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/></svg>
+        Data Sources
+        <span class="nav-badge" id="navCount">0</span>
+      </button>
+      <button class="nav-btn" id="exportNavBtn" type="button">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+        Export Report
+      </button>
+      <button class="nav-btn" data-view="hld" title="High-Level Design &amp; System Architecture">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2" width="6" height="4" rx="1"/><rect x="2" y="18" width="6" height="4" rx="1"/><rect x="9" y="18" width="6" height="4" rx="1"/><rect x="16" y="18" width="6" height="4" rx="1"/><path d="M12 6v6M5 18v-3h14v3M12 12v6"/></svg>
+        HLD Diagram
+      </button>
+
+      <div class="sidebar-status">
+        <div class="row">
+          <span class="dot-live" id="railDot"></span>
+          <span id="statusText">System Online</span>
+        </div>
+        <small id="railSub">v1.0.0 · Ready</small>
+      </div>
     </aside>
 
-    <section class="chat-pane">
-      <div class="messages" id="messages">
-        <div class="welcome" id="welcomeBox">
-          <h2>Paste Logs &amp; Pytest Report to Diagnose</h2>
-          <p>
-            This assistant is strictly scoped to <strong>router logs</strong> and <strong>pytest reports</strong>.
-            Paste your logs on the left (or upload <code>.log</code> / <code>.xml</code> files), then click
-            <strong>Analyze Root Cause</strong> or choose a quick prompt below.
-          </p>
-          <div class="chips">
-            <button class="chip" data-prompt="Analyze all pasted logs and pytest results. Identify the exact root cause, affected routers/interfaces, and give exact CLI fix commands.">Find Root Cause &amp; Fix</button>
-            <button class="chip" data-prompt="Cross-check IP addresses, subnet masks, routing tables, and neighbor states across all routers to find any mismatch.">Check Subnets &amp; Neighbors</button>
-            <button class="chip" data-prompt="Summarize which pytest tests failed and map each failure to the exact log or config line responsible.">Map Pytest Failures</button>
+    <!-- Main Rounded Stage -->
+    <main class="stage">
+      <!-- VIEW 1: RCA Console -->
+      <section class="view active" id="view-workspace">
+        <div class="console-grid logs-hidden" id="consoleGrid">
+          <!-- Left Router Logs & Pytest Card -->
+          <div class="logs-card">
+            <div class="logs-card-head">
+              <div class="logs-card-title">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/></svg>
+                Pasted Inputs
+              </div>
+              <span class="ready-pill" id="readyPill">● Empty</span>
+            </div>
+
+            <div class="panel-tabs">
+              <button class="panel-tab active" data-ltab="logs">Log Report</button>
+              <button class="panel-tab" data-ltab="pytest">Pytest Report</button>
+            </div>
+
+            <div class="logs-scroll" style="gap:10px;">
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+                <span id="inputStats" style="font-size:11px;color:var(--muted);font-weight:600;">0 log lines</span>
+                <div style="display:flex;gap:6px;">
+                  <label class="dz-btn" style="cursor:pointer;height:26px;padding:0 9px;font-size:11px;">
+                    Upload
+                    <input type="file" id="fileUploadInput" accept=".log,.txt,.xml" multiple hidden />
+                  </label>
+                  <button type="button" id="clearInputBtn" class="dz-btn" style="height:26px;padding:0 9px;font-size:11px;color:var(--red-600);">Clear</button>
+                </div>
+              </div>
+
+              <div class="paste-drawer open" id="pasteDrawer" style="flex:1;display:flex;flex-direction:column;min-height:190px;">
+                <textarea id="logsInput" style="flex:1;min-height:185px;height:100%;" placeholder="Paste your router logs here (CE1..CE2 or R1..R5: show logging logfile, show ip interface brief, show ip route, show running-config)..."></textarea>
+                <textarea id="pytestInput" style="display:none;flex:1;min-height:185px;height:100%;" placeholder="Paste your pytest terminal output or JUnit XML report here..."></textarea>
+              </div>
+
+              <button id="analyzeSidebarBtn" type="button" class="top-btn primary" style="width:100%;justify-content:center;height:38px;border-radius:9px;">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                Analyze
+              </button>
+            </div>
+
+            <!-- Mini Topology Preview -->
+            <div class="topo-mini" id="topoMiniBtn" title="Click to show full topology in chat">
+              <div>
+                <strong>Network Topology</strong>
+                <span>● 6 Devices Online</span>
+              </div>
+              <svg viewBox="0 0 90 50" fill="none">
+                <line x1="15" y1="25" x2="35" y2="12" stroke="#3b82f6" stroke-width="1.5"/>
+                <line x1="15" y1="25" x2="35" y2="38" stroke="#3b82f6" stroke-width="1.5"/>
+                <line x1="35" y1="12" x2="55" y2="12" stroke="#3b82f6" stroke-width="1.5"/>
+                <line x1="35" y1="38" x2="55" y2="38" stroke="#3b82f6" stroke-width="1.5"/>
+                <line x1="55" y1="12" x2="75" y2="25" stroke="#3b82f6" stroke-width="1.5"/>
+                <line x1="55" y1="38" x2="75" y2="25" stroke="#3b82f6" stroke-width="1.5"/>
+                <circle cx="15" cy="25" r="5" fill="#2563eb"/>
+                <circle cx="35" cy="12" r="5" fill="#2563eb"/>
+                <circle cx="35" cy="38" r="5" fill="#2563eb"/>
+                <circle cx="55" cy="12" r="5" fill="#2563eb"/>
+                <circle cx="55" cy="38" r="5" fill="#2563eb"/>
+                <circle cx="75" cy="25" r="5" fill="#2563eb"/>
+              </svg>
+            </div>
+          </div>
+
+          <!-- Right AI Diagnosis Card -->
+          <div class="ai-card">
+            <div class="ai-banner">
+              <div class="ai-banner-left">
+                <div class="cube-badge">
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round">
+                    <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/>
+                    <polyline points="3.27 6.96 12 12.01 20.73 6.96"/>
+                    <line x1="12" y1="22.08" x2="12" y2="12"/>
+                  </svg>
+                </div>
+                <div>
+                  <h2>Network AI Diagnosis</h2>
+                  <p>Powered by Gemini · Backed by real router logs &amp; topology</p>
+                </div>
+              </div>
+              <div class="live-badge"><span class="dot-live"></span> Live</div>
+            </div>
+
+            <div class="chat-stream" id="chatStream">
+              <div class="msg-ai-row" id="welcomeBlock">
+                <div class="avatar-ai">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M4 12v0M8 8v8M12 4v16M16 9v6M20 12v0"/></svg>
+                </div>
+                <div class="ai-col">
+                  <span class="status-chip">Assistant Ready ✓</span>
+                  <div class="diag-card welcome-box">
+                    <div class="diag-title">Ask anything about your router logs, pytest failures, or topology</div>
+                    <div class="diag-body">
+                      Paste your <strong>Log Report</strong> and <strong>Pytest Report</strong> in the two tabs on the left, then click <strong>Analyze</strong>.
+                      Whenever you have follow-up doubts, just ask in the chat box below. I only analyze what you paste.
+                    </div>
+                    <div class="topo-box">
+                      <div class="topo-box-head">
+                        <span>Lab Topology Overview (CE1 — PE1 — P1 — P2 — PE2 — CE2)</span>
+                        <span style="color:var(--green-600);font-size:11px;">● Ready</span>
+                      </div>
+                      <div id="welcomeTopoSlot"></div>
+                    </div>
+                  </div>
+                  <div class="action-pills">
+                    <button class="action-pill" data-prompt="Analyze the pasted router logs and pytest report. Identify the exact root cause, affected routers/interfaces, and give exact CLI fix commands.">Analyze Root Cause</button>
+                    <button class="action-pill" data-prompt="Show me the network topology and highlight any affected routers or neighbor issues.">Show Topology</button>
+                    <button class="action-pill" data-prompt="Cross-check IP addresses, subnet masks, and OSPF/BGP/ISIS neighbor states across CE1, PE1, P1, P2, PE2, and CE2.">Check Neighbors</button>
+                    <button class="action-pill" data-prompt="Generate a concise incident report mapping pytest failures to router log evidence.">Incident Report</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="composer-wrap">
+              <div class="composer-box">
+                <button class="icon-btn" id="attachQuickBtn" title="Attach .log / .xml file">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>
+                </button>
+                <input id="followUpInput" type="text" placeholder="Ask a follow-up question... (e.g. &quot;Show me the topology and why PE1 neighbor is down&quot;)" />
+              </div>
+              <button class="send-btn" id="sendBtn" type="button" title="Send">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
+              </button>
+            </div>
           </div>
         </div>
-      </div>
+      </section>
 
-      <div class="composer">
-        <textarea
-          id="followUpInput"
-          placeholder="Ask a follow-up question about these logs (e.g. 'Give me only PE1 fix commands')..."
-        ></textarea>
-        <button class="send-btn" id="sendBtn">Send</button>
+      <!-- VIEW 2: Dashboard -->
+      <section class="view" id="view-dashboard">
+        <div class="pad-view">
+          <div class="kpi-row">
+            <div class="kpi">
+              <label>Loaded Log Lines</label>
+              <strong id="kpiLogs">0</strong>
+              <small id="kpiLogsSub">0 characters</small>
+            </div>
+            <div class="kpi">
+              <label>Pytest Health</label>
+              <strong id="kpiPytest">—</strong>
+              <small id="kpiPytestSub">No XML loaded</small>
+            </div>
+            <div class="kpi">
+              <label>QA Report Artifacts</label>
+              <strong id="kpiFiles">0</strong>
+              <small id="kpiFilesSub">0 XML · 0 .log</small>
+            </div>
+            <div class="kpi">
+              <label>Chat Turns</label>
+              <strong id="kpiTurns">0</strong>
+              <small id="kpiModel">gemini-3-flash-preview</small>
+            </div>
+          </div>
+
+          <div class="gauge-row">
+            <div class="gauge-card">
+              <div class="gauge-info">
+                <strong>Network Health Speedometer</strong>
+                <span id="healthGaugeSub">Load a pytest XML report to measure live pass rate across lab tests.</span>
+              </div>
+              <div id="healthGaugeSlot"></div>
+            </div>
+            <div class="gauge-card">
+              <div class="gauge-info">
+                <strong>AI Diagnosis Latency</strong>
+                <span id="speedGaugeSub">Run an analysis to track Gemini response speed (0–20s scale).</span>
+              </div>
+              <div id="speedGaugeSlot"></div>
+            </div>
+          </div>
+
+          <div class="data-card" style="flex:0 0 auto;">
+            <div class="data-card-head">
+              <span>Lab Network Topology</span>
+              <span style="color:var(--green-600);font-size:11.5px;">● 6 Routers (CE1, PE1, P1, P2, PE2, CE2)</span>
+            </div>
+            <div style="padding:18px;" id="dashTopoSlot"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- VIEW 3: Data Sources -->
+      <section class="view" id="view-sources">
+        <div class="pad-view">
+          <div class="data-split">
+            <div class="data-card">
+              <div class="data-card-head">
+                <span>Router Logs Buffer</span>
+                <span style="font-size:11px;color:var(--muted);" id="srcLogsMeta">0 lines</span>
+              </div>
+              <textarea id="srcLogsMirror" placeholder="Router logs appear here..."></textarea>
+            </div>
+            <div class="data-card">
+              <div class="data-card-head">
+                <span>Pytest JUnit XML Buffer</span>
+                <span style="font-size:11px;color:var(--muted);" id="srcPytestMeta">0 lines</span>
+              </div>
+              <textarea id="srcPytestMirror" placeholder="Pytest XML output appears here..."></textarea>
+            </div>
+          </div>
+        </div>
+      </section>
+      <!-- VIEW 4: HLD System Architecture -->
+      <section class="view" id="view-hld">
+        <div class="pad-view">
+          <div class="hld-card">
+            <div class="hld-head">
+              <div>
+                <h2>Network QA Automation &amp; LogRCA AI — High-Level Design (HLD)</h2>
+                <p>End-to-end architecture: GNS3 live lab, automated terminals, SQLite archive, LogRCA backend, Gemini AI, and NOC dashboard.</p>
+              </div>
+              <div style="display:flex;align-items:center;gap:8px;">
+                <span class="ready-pill">● Live Architecture</span>
+                <a class="dz-btn" href="/hld.jpg" download="Network_QA_LogRCA_HLD.jpg" style="text-decoration:none;">Download HLD</a>
+              </div>
+            </div>
+            <div class="hld-canvas" style="padding:14px;">
+              <img src="/hld.jpg" alt="Network QA Automation &amp; LogRCA AI — High-Level Design Architecture" style="width:100%;height:auto;border-radius:10px;display:block;box-shadow:0 4px 18px rgba(15,23,42,0.08);" />
+            </div>
+            <div class="hld-legend">
+              <span><i class="hld-dot" style="background:#2563eb;"></i> GNS3 Control &amp; Topology Sync</span>
+              <span><i class="hld-dot" style="background:#d97706;"></i> Automated Config, Pytest &amp; Terminal Popups</span>
+              <span><i class="hld-dot" style="background:#059669;"></i> 60s Log Watcher, SQLite Archive &amp; Live State</span>
+              <span><i class="hld-dot" style="background:#7c3aed;"></i> LogRCA REST API, Gemini AI &amp; Dashboard UI</span>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+  <!-- Interactive Router Inspector Drawer -->
+  <div class="drawer-backdrop" id="drawerBackdrop"></div>
+  <aside class="router-drawer" id="routerDrawer" aria-hidden="true">
+    <div class="drawer-head">
+      <div>
+        <h3 id="drawerTitle">Router Inspector</h3>
+        <small id="drawerSub">Live state from SQLite (zero Gemini quota used)</small>
       </div>
-    </section>
-  </main>
+      <button class="drawer-close" id="drawerCloseBtn" type="button" title="Close">✕</button>
+    </div>
+    <div class="drawer-body" id="drawerBody">
+      <div style="color:var(--muted);font-size:12.5px;">Select a project in the top bar and click any router node to inspect its live interfaces, OSPF neighbors, routes, and link events.</div>
+    </div>
+  </aside>
 
   <script>
+    const ROUTERS = ["CE1", "PE1", "P1", "P2", "PE2", "CE2"];
     const logsInput = document.getElementById("logsInput");
     const pytestInput = document.getElementById("pytestInput");
-    const logsStats = document.getElementById("logsStats");
-    const pytestStats = document.getElementById("pytestStats");
-    const logFileInput = document.getElementById("logFileInput");
-    const pytestFileInput = document.getElementById("pytestFileInput");
-    const clearLogsBtn = document.getElementById("clearLogsBtn");
-    const clearPytestBtn = document.getElementById("clearPytestBtn");
-    const analyzeBtn = document.getElementById("analyzeBtn");
-    const sendBtn = document.getElementById("sendBtn");
-    const newChatBtn = document.getElementById("newChatBtn");
-    const followUpInput = document.getElementById("followUpInput");
-    const messagesEl = document.getElementById("messages");
-    const welcomeBox = document.getElementById("welcomeBox");
-    const modelSelect = document.getElementById("modelSelect");
-    const reportSelect = document.getElementById("reportSelect");
-    const pullLatestBtn = document.getElementById("pullLatestBtn");
-    const statusDot = document.getElementById("statusDot");
-    const statusText = document.getElementById("statusText");
+    const srcLogsMirror = document.getElementById("srcLogsMirror");
+    const srcPytestMirror = document.getElementById("srcPytestMirror");
+    const fileUploadInput = document.getElementById("fileUploadInput");
+    const pasteDrawer = document.getElementById("pasteDrawer");
+    const analyzeSidebarBtn = document.getElementById("analyzeSidebarBtn");
+    const analyzeTopBtn = document.getElementById("analyzeTopBtn");
+    const runPytestBtn = document.getElementById("runPytestBtn");
+    const toggleLogsBtn = document.getElementById("toggleLogsBtn");
+    const themeToggleBtn = document.getElementById("themeToggleBtn");
+    const consoleGrid = document.getElementById("consoleGrid");
 
+    function applyTheme(dark) {
+      document.body.classList.toggle("dark", dark);
+      if (themeToggleBtn) themeToggleBtn.textContent = dark ? "☀ Light" : "🌙 Dark";
+    }
+    applyTheme(localStorage.getItem("logrca_theme") === "dark");
+    if (themeToggleBtn) {
+      themeToggleBtn.addEventListener("click", () => {
+        const nextDark = !document.body.classList.contains("dark");
+        applyTheme(nextDark);
+        localStorage.setItem("logrca_theme", nextDark ? "dark" : "light");
+      });
+    }
+    const clearInputBtn = document.getElementById("clearInputBtn");
+    const inputStats = document.getElementById("inputStats");
+    const chatStream = document.getElementById("chatStream");
+    const welcomeBlock = document.getElementById("welcomeBlock");
+    const followUpInput = document.getElementById("followUpInput");
+    const sendBtn = document.getElementById("sendBtn");
+    const modelSelect = document.getElementById("modelSelect");
+    const projectSelect = document.getElementById("projectSelect");
+    const refreshProjectsBtn = document.getElementById("refreshProjectsBtn");
+    const newChatBtn = document.getElementById("newChatBtn");
+    const statusDot = document.getElementById("statusDot");
+    const railDot = document.getElementById("railDot");
+    const statusText = document.getElementById("statusText");
+    const railSub = document.getElementById("railSub");
+    const navCount = document.getElementById("navCount");
+    const readyPill = document.getElementById("readyPill");
+    const toastEl = document.getElementById("toast");
+
+    let activeLeftTab = "logs";
     let chatHistory = [];
     let busy = false;
+    let thinkingEl = null;
+    let lastLatencySec = 0;
+    let activeGns3Topology = null;
+    let activeRouterState = null;
 
-    function updateStats(textarea, label) {
-      const text = textarea.value;
-      const lines = text ? text.split(/\r?\n/).length : 0;
-      label.textContent = `${lines.toLocaleString()} lines · ${text.length.toLocaleString()} chars`;
+    function getAuthoritativeFaults(fallbackFaults, fallbackBroken) {
+      if (!activeRouterState || !activeRouterState.routers) {
+        return { faults: fallbackFaults, brokenLinks: fallbackBroken };
+      }
+      const routers = activeRouterState.routers;
+      const faults = Object.keys(routers).filter((name) => routers[name] && routers[name].healthy === false);
+      const brokenLinks = [];
+      const faultSet = new Set(faults.map((f) => f.toUpperCase()));
+      if (activeGns3Topology && Array.isArray(activeGns3Topology.links)) {
+        for (const l of activeGns3Topology.links) {
+          const a = String(l.source || "").toUpperCase();
+          const b = String(l.target || "").toUpperCase();
+          if (l.suspended || (faultSet.has(a) && faultSet.has(b))) {
+            brokenLinks.push([a, b]);
+          }
+        }
+      }
+      return { faults, brokenLinks };
     }
 
-    logsInput.addEventListener("input", () => updateStats(logsInput, logsStats));
-    pytestInput.addEventListener("input", () => updateStats(pytestInput, pytestStats));
+    function buildSpeedometerSVG(value, maxVal, unit, label, invertColors = false) {
+      const clamped = Math.max(0, Math.min(maxVal, Number(value) || 0));
+      const ratio = maxVal > 0 ? clamped / maxVal : 0;
+      const angleDeg = -90 + ratio * 180;
+      const cx = 90, cy = 82, r = 64;
+      const c1 = invertColors ? "#22c55e" : "#ef4444";
+      const c2 = "#f59e0b";
+      const c3 = invertColors ? "#ef4444" : "#22c55e";
+      const displayVal = Number.isInteger(clamped) ? clamped : clamped.toFixed(1);
+      return `
+        <svg class="gauge-svg" viewBox="0 0 180 105" xmlns="http://www.w3.org/2000/svg">
+          <path d="M ${cx - r} ${cy} A ${r} ${r} 0 0 1 ${cx + r} ${cy}" fill="none" stroke="#e2e8f0" stroke-width="12" stroke-linecap="round"/>
+          <path d="M ${cx - r} ${cy} A ${r} ${r} 0 0 1 ${cx - 28} ${cy - 57.5}" fill="none" stroke="${c1}" stroke-width="12" stroke-linecap="round"/>
+          <path d="M ${cx - 24} ${cy - 59.3} A ${r} ${r} 0 0 1 ${cx + 24} ${cy - 59.3}" fill="none" stroke="${c2}" stroke-width="12"/>
+          <path d="M ${cx + 28} ${cy - 57.5} A ${r} ${r} 0 0 1 ${cx + r} ${cy}" fill="none" stroke="${c3}" stroke-width="12" stroke-linecap="round"/>
+          <g transform="translate(${cx}, ${cy}) rotate(${angleDeg})" style="transition:transform 0.45s cubic-bezier(0.22,1,0.36,1);">
+            <line x1="0" y1="4" x2="0" y2="-50" stroke="#0f172a" stroke-width="3" stroke-linecap="round"/>
+          </g>
+          <circle cx="${cx}" cy="${cy}" r="6" fill="#0f172a"/>
+          <circle cx="${cx}" cy="${cy}" r="2.5" fill="#fff"/>
+          <text x="${cx}" y="${cy + 18}" text-anchor="middle" font-size="12" font-weight="800" fill="#0f172a" font-family="Inter, sans-serif">${displayVal}${unit} <tspan font-weight="600" fill="#64748b">${label}</tspan></text>
+        </svg>`;
+    }
 
-    clearLogsBtn.addEventListener("click", () => {
-      logsInput.value = "";
-      updateStats(logsInput, logsStats);
+    function buildConfidenceRingSVG(pct) {
+      const p = Math.max(0, Math.min(100, pct));
+      const r = 10;
+      const circ = 2 * Math.PI * r;
+      const dash = (p / 100) * circ;
+      const color = p >= 85 ? "#16a34a" : p >= 65 ? "#f59e0b" : "#ef4444";
+      return `
+        <span class="conf-gauge">
+          <span>Confidence</span>
+          <svg width="26" height="26" viewBox="0 0 26 26">
+            <circle cx="13" cy="13" r="${r}" fill="none" stroke="#e2e8f0" stroke-width="3.2"/>
+            <circle cx="13" cy="13" r="${r}" fill="none" stroke="${color}" stroke-width="3.2"
+              stroke-dasharray="${dash.toFixed(1)} ${circ.toFixed(1)}" stroke-linecap="round"
+              transform="rotate(-90 13 13)"/>
+          </svg>
+          <strong>${p}%</strong>
+        </span>`;
+    }
+
+    function updateSpeedometers(pytestPct = null) {
+      const healthSlot = document.getElementById("healthGaugeSlot");
+      const speedSlot = document.getElementById("speedGaugeSlot");
+      if (healthSlot) {
+        healthSlot.innerHTML = buildSpeedometerSVG(pytestPct === null ? 0 : pytestPct, 100, "%", "Health", false);
+      }
+      if (speedSlot) {
+        speedSlot.innerHTML = buildSpeedometerSVG(lastLatencySec, 20, "s", "Latency", true);
+      }
+    }
+
+    function showToast(msg) {
+      toastEl.textContent = msg;
+      toastEl.classList.add("show");
+      setTimeout(() => toastEl.classList.remove("show"), 2600);
+    }
+
+    function escapeHtml(s) {
+      return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    }
+
+    // Dynamically detect routers present in text/logs (e.g., R1..R5 or CE1..CE2)
+    function detectRouters(text) {
+      const src = String(text || "");
+      const rMatches = Array.from(new Set((src.match(/\bR\d+\b/gi) || []).map((m) => m.toUpperCase())))
+        .sort((a, b) => Number(a.slice(1)) - Number(b.slice(1)));
+      if (rMatches.length >= 2) return rMatches.slice(0, 8);
+      const hasCePe = ROUTERS.some((r) => new RegExp(`\\b${r}\\b`, "i").test(src));
+      return hasCePe ? ROUTERS : ROUTERS;
+    }
+
+    // Render exact GNS3 custom topology (real x/y positions + real links) if available
+    function buildGns3TopologySVG(topo, faultRouters = [], brokenLinks = []) {
+      const nodes = topo.nodes || [];
+      const links = topo.links || [];
+      if (!nodes.length) return buildTopologySVG(faultRouters, ROUTERS, brokenLinks);
+      const faults = new Set(faultRouters.map((r) => r.toUpperCase()));
+      const brokenSet = new Set(
+        (brokenLinks || []).map(([a, b]) => [a.toUpperCase(), b.toUpperCase()].sort().join("|"))
+      );
+
+      const minX = Math.min(...nodes.map((n) => n.x));
+      const maxX = Math.max(...nodes.map((n) => n.x));
+      const minY = Math.min(...nodes.map((n) => n.y));
+      const maxY = Math.max(...nodes.map((n) => n.y));
+      const spanX = Math.max(1, maxX - minX);
+      const spanY = Math.max(1, maxY - minY);
+      const width = 720;
+      const height = maxY - minY < 40 ? 120 : 250;
+      const padX = 68;
+      const padY = 48;
+
+      const pos = {};
+      nodes.forEach((n) => {
+        const sx = maxX === minX ? width / 2 : padX + ((n.x - minX) / spanX) * (width - padX * 2);
+        const sy = maxY === minY ? height / 2 : padY + ((n.y - minY) / spanY) * (height - padY * 2);
+        pos[n.name.toUpperCase()] = { x: sx, y: sy, raw: n };
+      });
+
+      let lines = "";
+      let callouts = "";
+      links.forEach((l) => {
+        const a = pos[l.source.toUpperCase()];
+        const b = pos[l.target.toUpperCase()];
+        if (!a || !b) return;
+        const pairKey = [l.source.toUpperCase(), l.target.toUpperCase()].sort().join("|");
+        const isBroken = l.suspended || brokenSet.has(pairKey);
+        const mx = (a.x + b.x) / 2;
+        const my = (a.y + b.y) / 2;
+        if (isBroken) {
+          lines += `<line x1="${a.x}" y1="${a.y}" x2="${b.x}" y2="${b.y}" stroke="#dc2626" stroke-width="2.6" stroke-dasharray="6 4"/>`;
+          lines += `
+            <circle cx="${mx}" cy="${my}" r="9" fill="#fef2f2" stroke="#dc2626" stroke-width="2"/>
+            <path d="M ${mx - 3.5} ${my - 3.5} L ${mx + 3.5} ${my + 3.5} M ${mx + 3.5} ${my - 3.5} L ${mx - 3.5} ${my + 3.5}" stroke="#dc2626" stroke-width="2" stroke-linecap="round"/>`;
+          const labelW = Math.max(82, (`${l.source} ↔ ${l.target}`).length * 7 + 22);
+          callouts += `
+            <g>
+              <rect x="${mx - labelW / 2}" y="${Math.max(4, my - 36)}" width="${labelW}" height="19" rx="9.5" fill="#dc2626"/>
+              <text x="${mx}" y="${Math.max(17, my - 23)}" text-anchor="middle" fill="#fff" font-size="9.5" font-weight="700" font-family="Inter, sans-serif">Broken: ${l.source} ↔ ${l.target}</text>
+            </g>`;
+        } else {
+          lines += `<line x1="${a.x}" y1="${a.y}" x2="${b.x}" y2="${b.y}" stroke="#3b82f6" stroke-width="2.2"/>`;
+        }
+      });
+
+      let nodeSvg = "";
+      nodes.forEach((n) => {
+        const p = pos[n.name.toUpperCase()];
+        const isFault = faults.has(n.name.toUpperCase()) || n.status === "stopped";
+        const fill = isFault ? "#dc2626" : "#2563eb";
+        nodeSvg += `
+          <g class="topo-node-btn" data-router="${escapeHtml(n.name)}" transform="translate(${p.x}, ${p.y})">
+            <title>Click to inspect ${escapeHtml(n.name)} (${escapeHtml(n.status)})</title>
+            <rect x="-18" y="-11" width="36" height="22" rx="7" fill="${fill}" />
+            <path d="M-8 -3 L-2 0 L-8 3 M8 -3 L2 0 L8 3" stroke="#fff" stroke-width="1.6" stroke-linecap="round" fill="none"/>
+            ${isFault ? `<circle cx="17" cy="-11" r="7" fill="#ef4444" stroke="#fff" stroke-width="1.6"/><text x="17" y="-7.5" text-anchor="middle" fill="#fff" font-size="9" font-weight="800">!</text>` : ""}
+            <text x="0" y="26" text-anchor="middle" fill="#0f172a" font-size="11" font-weight="700" font-family="Inter, sans-serif">${escapeHtml(n.name)}</text>
+          </g>`;
+      });
+
+      return `<svg viewBox="0 0 ${width} ${height}" xmlns="http://www.w3.org/2000/svg">${lines}${callouts}${nodeSvg}</svg>`;
+    }
+
+    // Build crisp SVG network topology with broken-link gap, X marker, and arrow callout
+    function buildTopologySVG(faultRouters = [], routersList = ROUTERS, brokenLinks = []) {
+      if (activeGns3Topology && (activeGns3Topology.nodes || []).length >= 2) {
+        return buildGns3TopologySVG(activeGns3Topology, faultRouters, brokenLinks);
+      }
+      const nodesList = routersList && routersList.length >= 2 ? routersList : ROUTERS;
+      const faults = new Set(faultRouters.map((r) => r.toUpperCase()));
+      const brokenSet = new Set(
+        (brokenLinks || []).map(([a, b]) => [a.toUpperCase(), b.toUpperCase()].sort().join("|"))
+      );
+      const hasCallout = brokenSet.size > 0;
+      const n = nodesList.length;
+      const width = 720;
+      const pad = 60;
+      const step = n > 1 ? (width - pad * 2) / (n - 1) : 0;
+      const xs = nodesList.map((_, i) => pad + i * step);
+      const y = hasCallout ? 68 : 34;
+      const viewH = hasCallout ? 108 : 74;
+
+      let lines = "";
+      let callouts = "";
+      for (let i = 0; i < n - 1; i++) {
+        const a = nodesList[i];
+        const b = nodesList[i + 1];
+        const pairKey = [a.toUpperCase(), b.toUpperCase()].sort().join("|");
+        const isBroken = brokenSet.has(pairKey);
+        const mid = (xs[i] + xs[i + 1]) / 2;
+
+        if (isBroken) {
+          // Dashed red broken segments with visible gap in the middle
+          lines += `<line x1="${xs[i] + 18}" y1="${y}" x2="${mid - 14}" y2="${y}" stroke="#dc2626" stroke-width="2.6" stroke-dasharray="5 4"/>`;
+          lines += `<line x1="${mid + 14}" y1="${y}" x2="${xs[i + 1] - 18}" y2="${y}" stroke="#dc2626" stroke-width="2.6" stroke-dasharray="5 4"/>`;
+          // Red X icon right on the break
+          lines += `
+            <circle cx="${mid}" cy="${y}" r="10" fill="#fef2f2" stroke="#dc2626" stroke-width="2"/>
+            <path d="M ${mid - 4} ${y - 4} L ${mid + 4} ${y + 4} M ${mid + 4} ${y - 4} L ${mid - 4} ${y + 4}" stroke="#dc2626" stroke-width="2.2" stroke-linecap="round"/>`;
+          // Arrow pointing straight down to the broken link with pill label
+          const labelW = Math.max(82, (`${a} ↔ ${b}`).length * 7.2 + 24);
+          callouts += `
+            <g>
+              <rect x="${mid - labelW / 2}" y="8" width="${labelW}" height="22" rx="11" fill="#dc2626"/>
+              <text x="${mid}" y="22.5" text-anchor="middle" fill="#ffffff" font-size="10.5" font-weight="700" font-family="Inter, sans-serif">Broken: ${a} ↔ ${b}</text>
+              <line x1="${mid}" y1="30" x2="${mid}" y2="${y - 16}" stroke="#dc2626" stroke-width="2"/>
+              <polygon points="${mid},${y - 11} ${mid - 5},${y - 19} ${mid + 5},${y - 19}" fill="#dc2626"/>
+            </g>`;
+        } else {
+          const isFaultAdj = faults.has(a) || faults.has(b);
+          const stroke = isFaultAdj ? "#f59e0b" : "#3b82f6";
+          lines += `<line x1="${xs[i] + 18}" y1="${y}" x2="${xs[i + 1] - 18}" y2="${y}" stroke="${stroke}" stroke-width="2.2"/>`;
+          lines += `<circle cx="${mid}" cy="${y}" r="2.8" fill="${stroke}"/>`;
+        }
+      }
+
+      let nodes = "";
+      nodesList.forEach((name, i) => {
+        const x = xs[i];
+        const isFault = faults.has(name.toUpperCase());
+        const fill = isFault ? "#dc2626" : "#2563eb";
+        nodes += `
+          <g class="topo-node-btn" data-router="${name}" transform="translate(${x}, ${y})">
+            <title>Click to inspect ${name} (live SQLite state)</title>
+            <rect x="-18" y="-11" width="36" height="22" rx="7" fill="${fill}" />
+            <path d="M-8 -3 L-2 0 L-8 3 M8 -3 L2 0 L8 3" stroke="#fff" stroke-width="1.6" stroke-linecap="round" fill="none"/>
+            ${isFault ? `<circle cx="17" cy="-11" r="7" fill="#ef4444" stroke="#fff" stroke-width="1.6"/><text x="17" y="-7.5" text-anchor="middle" fill="#fff" font-size="9" font-weight="800">!</text>` : ""}
+            <text x="0" y="26" text-anchor="middle" fill="#0f172a" font-size="11.5" font-weight="700" font-family="Inter, sans-serif">${name}</text>
+          </g>`;
+      });
+      return `<svg viewBox="0 0 ${width} ${viewH}" xmlns="http://www.w3.org/2000/svg">${lines}${callouts}${nodes}</svg>`;
+    }
+
+    function isHealthyReport(raw) {
+      return /no connectivity failure|no functional mistakes|no active failures|no current (mistakes|failures|issues)|no action required|no corrections are required|none required|self[- ]healed|fully recovered|has recovered|currently healthy|all links healthy|network is fully operational|0 failures|failures="0"/i.test(raw)
+        && !/currently (broken|down|failing)|active (failure|link[- ]down)|still (down|broken)/i.test(raw);
+    }
+
+    function detectBrokenLinks(text, routersList = ROUTERS) {
+      const raw = String(text || "");
+      if (isHealthyReport(raw)) return [];
+      const cleaned = raw
+        .replace(/\b(no|not|zero|0|without)\s+(a\s+|any\s+|connectivity\s+|functional\s+|active\s+)?(failure|failures|error|errors|issue|issues|mistake|mistakes|mismatch)\b/gi, "")
+        .toUpperCase();
+      const broken = [];
+      const seen = new Set();
+      for (let i = 0; i < routersList.length - 1; i++) {
+        const a = routersList[i].toUpperCase();
+        const b = routersList[i + 1].toUpperCase();
+        const pairRe = new RegExp(`(?:\\b${a}\\b\\s*(?:AND|TO|[-/–—→↔])\\s*\\b${b}\\b|\\b${b}\\b\\s*(?:AND|TO|[-/–—→↔])\\s*\\b${a}\\b)`, "i");
+        const sentences = cleaned.split(/[.\n]/);
+        for (const s of sentences) {
+          if (/RESOLVED|RECOVERED|HISTORICAL|SELF[- ]HEALED|UP AT/i.test(s)) continue;
+          if (pairRe.test(s) && /(DOWN|FAIL|UNREACHABLE|BROKEN|MISMATCH|EXSTART|DROP|SHUTDOWN|ERROR|BOUNDARY)/i.test(s)) {
+            const key = `${a}|${b}`;
+            if (!seen.has(key)) {
+              seen.add(key);
+              broken.push([a, b]);
+            }
+            break;
+          }
+        }
+      }
+      return broken;
+    }
+
+    document.getElementById("welcomeTopoSlot").innerHTML = buildTopologySVG();
+    document.getElementById("dashTopoSlot").innerHTML = buildTopologySVG();
+
+    function detectFaultRouters(text, routersList = ROUTERS) {
+      const raw = String(text || "");
+      // If the report explicitly states the network is healthy / self-healed / no action required, mark zero faults
+      if (isHealthyReport(raw)) return [];
+      // Filter out historical/resolved lines and negated phrases
+      const activeLines = raw
+        .split(/\r?\n/)
+        .filter((line) => !/\b(resolved|recovered|self[- ]healed|historical|up at)\b/i.test(line))
+        .join("\n");
+      const cleaned = activeLines
+        .replace(/\b(no|not|zero|0|without)\s+(a\s+|any\s+|connectivity\s+|functional\s+|active\s+)?(failure|failures|error|errors|issue|issues|mistake|mistakes|mismatch)\b/gi, "")
+        .toUpperCase();
+      const found = [];
+      for (const r of routersList) {
+        const re = new RegExp(`\\b${r}\\b[^.\\n]{0,45}(DOWN|FAIL(?:ED|ING)?|MISMATCH|EXSTART|SHUTDOWN|UNREACHABLE)`, "i");
+        const re2 = new RegExp(`(DOWN|FAIL(?:ED|ING)?|MISMATCH|EXSTART|UNREACHABLE)[^.\\n]{0,45}\\b${r}\\b`, "i");
+        if (re.test(cleaned) || re2.test(cleaned)) found.push(r);
+      }
+      return found;
+    }
+
+    function shouldShowTopology(prompt, reply) {
+      const combined = `${prompt} ${reply}`.toLowerCase();
+      return /topolog|diagram|link|path|\br\d+\b|ce1|pe1|p1|p2|pe2|ce2|neighbor|area|subnet|down|mismatch|unreachable/.test(combined);
+    }
+
+    // Navigation
+    function switchView(name) {
+      document.querySelectorAll(".nav-btn[data-view]").forEach((b) => b.classList.toggle("active", b.dataset.view === name));
+      document.querySelectorAll(".view").forEach((v) => v.classList.toggle("active", v.id === `view-${name}`));
+      if (name === "sources") {
+        srcLogsMirror.value = logsInput.value;
+        srcPytestMirror.value = pytestInput.value;
+      }
+    }
+
+    document.querySelectorAll(".nav-btn[data-view]").forEach((b) => {
+      b.addEventListener("click", () => switchView(b.dataset.view));
     });
 
-    clearPytestBtn.addEventListener("click", () => {
-      pytestInput.value = "";
-      updateStats(pytestInput, pytestStats);
+    document.querySelectorAll(".panel-tab").forEach((tab) => {
+      tab.addEventListener("click", () => {
+        document.querySelectorAll(".panel-tab").forEach((t) => t.classList.remove("active"));
+        tab.classList.add("active");
+        activeLeftTab = tab.dataset.ltab;
+        logsInput.style.display = activeLeftTab === "logs" ? "block" : "none";
+        pytestInput.style.display = activeLeftTab === "pytest" ? "block" : "none";
+        updateStats();
+      });
     });
 
-    logFileInput.addEventListener("change", async (e) => {
+    if (runPytestBtn) {
+      runPytestBtn.addEventListener("click", async () => {
+        if (busy) return;
+        setBusy(true, "Running pytest...");
+        runPytestBtn.disabled = true;
+        showToast("Running pytest on active project...");
+        try {
+          const res = await fetch("/api/run-pytest", { method: "POST" });
+          const data = await res.json();
+          if (!res.ok) {
+            showToast(data.error || "Pytest failed to start");
+            return;
+          }
+          pytestInput.value = data.xml || data.terminal_output || "";
+          srcPytestMirror.value = pytestInput.value;
+          updateStats();
+          const tMatch = pytestInput.value.match(/tests="(\d+)"/);
+          const fMatch = pytestInput.value.match(/failures="(\d+)"/);
+          if (tMatch) {
+            const t = Number(tMatch[1]), f = fMatch ? Number(fMatch[1]) : 0;
+            showToast(`Pytest complete: ${t - f}/${t} passed (${f} failed) — attached!`);
+          } else {
+            showToast(`Pytest finished (exit ${data.returncode}) — attached!`);
+          }
+        } catch (err) {
+          showToast(`Pytest error: ${err.message}`);
+        } finally {
+          runPytestBtn.disabled = false;
+          setBusy(false, "System Online");
+        }
+      });
+    }
+
+    const runMainAnalyze = async () => {
+      if (projectSelect && projectSelect.value) {
+        await loadProjectLogs(projectSelect.value);
+      }
+      sendPrompt("Analyze ONLY the pasted Log Report and Pytest Report neatly step by step: Summary & Impact, Step-by-Step Mistakes Found (or state healthy if none), Evidence of each mistake, Suggested Corrections (exact CLI commands), and Verification Steps.");
+    };
+    analyzeSidebarBtn.addEventListener("click", runMainAnalyze);
+    if (analyzeTopBtn) analyzeTopBtn.addEventListener("click", runMainAnalyze);
+
+    if (toggleLogsBtn && consoleGrid) {
+      toggleLogsBtn.addEventListener("click", () => {
+        const hidden = consoleGrid.classList.toggle("logs-hidden");
+        toggleLogsBtn.innerHTML = hidden
+          ? `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg> Enable Logs`
+          : `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg> Hide Logs`;
+      });
+    }
+
+    document.getElementById("attachQuickBtn").addEventListener("click", () => fileUploadInput.click());
+
+    function updateStats() {
+      const lLines = logsInput.value ? logsInput.value.split(/\r?\n/).length : 0;
+      const pLines = pytestInput.value ? pytestInput.value.split(/\r?\n/).length : 0;
+      inputStats.textContent = activeLeftTab === "logs"
+        ? `${lLines.toLocaleString()} log lines`
+        : `${pLines.toLocaleString()} pytest lines`;
+      document.getElementById("srcLogsMeta").textContent = `${lLines.toLocaleString()} lines`;
+      document.getElementById("srcPytestMeta").textContent = `${pLines.toLocaleString()} lines`;
+      document.getElementById("kpiLogs").textContent = lLines.toLocaleString();
+      document.getElementById("kpiLogsSub").textContent = `${logsInput.value.length.toLocaleString()} characters`;
+      document.getElementById("kpiTurns").textContent = String(Math.ceil(chatHistory.length / 2));
+      document.getElementById("kpiModel").textContent = modelSelect.value;
+
+      const tMatch = pytestInput.value.match(/tests="(\d+)"/);
+      const fMatch = pytestInput.value.match(/failures="(\d+)"/);
+      if (tMatch) {
+        const t = Number(tMatch[1]), f = fMatch ? Number(fMatch[1]) : 0;
+        const pct = t ? Math.round(((t - f) / t) * 100) : 0;
+        document.getElementById("kpiPytest").textContent = `${pct}% Pass`;
+        document.getElementById("kpiPytestSub").textContent = `${t - f} passed · ${f} failed`;
+        document.getElementById("healthGaugeSub").textContent = `${t - f} of ${t} tests passed (${f} failed).`;
+        updateSpeedometers(pct);
+      } else {
+        document.getElementById("kpiPytest").textContent = pLines ? "Loaded" : "—";
+        document.getElementById("kpiPytestSub").textContent = pLines ? "Text output loaded" : "No XML loaded";
+        document.getElementById("healthGaugeSub").textContent = pLines
+          ? "Pytest text output loaded (XML needed for % dial)."
+          : "Load a pytest XML report to measure live pass rate.";
+        updateSpeedometers(null);
+      }
+      readyPill.textContent = (lLines || pLines) ? "● Ready" : "● Empty";
+    }
+
+    let lastLogsHash = "";
+    function resetSessionForNewLogs() {
+      const current = `${logsInput.value}\n@@\n${pytestInput.value}`;
+      if (current === lastLogsHash) return;
+      lastLogsHash = current;
+      if (chatHistory.length > 0) {
+        chatHistory = [];
+        chatStream.innerHTML = "";
+        chatStream.appendChild(welcomeBlock);
+        welcomeBlock.style.display = "flex";
+        showToast("Logs updated — cleared previous session context");
+      }
+    }
+
+    logsInput.addEventListener("input", () => { updateStats(); });
+    pytestInput.addEventListener("input", () => { updateStats(); });
+    logsInput.addEventListener("paste", () => setTimeout(() => { updateStats(); resetSessionForNewLogs(); }, 50));
+    pytestInput.addEventListener("paste", () => setTimeout(() => { updateStats(); resetSessionForNewLogs(); }, 50));
+    srcLogsMirror.addEventListener("input", () => { logsInput.value = srcLogsMirror.value; updateStats(); });
+    srcPytestMirror.addEventListener("input", () => { pytestInput.value = srcPytestMirror.value; updateStats(); });
+    modelSelect.addEventListener("change", updateStats);
+
+    clearInputBtn.addEventListener("click", () => {
+      if (activeLeftTab === "logs") logsInput.value = "";
+      else pytestInput.value = "";
+      updateStats();
+      resetSessionForNewLogs();
+    });
+
+    fileUploadInput.addEventListener("change", async (e) => {
       const files = Array.from(e.target.files || []);
       if (!files.length) return;
-      const parts = await Promise.all(files.map(async (f) => `/* File: ${f.name} */\n` + await f.text()));
-      logsInput.value = (logsInput.value.trim() ? logsInput.value.trim() + "\n\n" : "") + parts.join("\n\n");
-      updateStats(logsInput, logsStats);
-      logFileInput.value = "";
-    });
-
-    pytestFileInput.addEventListener("change", async (e) => {
-      const file = (e.target.files || [])[0];
-      if (!file) return;
-      pytestInput.value = await file.text();
-      updateStats(pytestInput, pytestStats);
-      pytestFileInput.value = "";
-    });
-
-    function escapeHtml(str) {
-      return str
-        .replace(/&/g, "&amp;")
-        .replace(/</g, "&lt;")
-        .replace(/>/g, "&gt;");
-    }
-
-    function renderMarkdown(md) {
-      const codeBlocks = [];
-      let text = md.replace(/```(\w*)\n([\s\S]*?)```/g, (_, lang, code) => {
-        const idx = codeBlocks.length;
-        codeBlocks.push({ lang: lang || "text", code: code.replace(/\n$/, "") });
-        return `@@CODEBLOCK_${idx}@@`;
-      });
-
-      const lines = text.split(/\r?\n/);
-      let html = "";
-      let inList = false;
-      let inTable = false;
-      let tableHeaderDone = false;
-
-      const formatInline = (s) =>
-        escapeHtml(s)
-          .replace(/`([^`]+)`/g, "<code>$1</code>")
-          .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
-          .replace(/\*([^*]+)\*/g, "<em>$1</em>");
-
-      for (let i = 0; i < lines.length; i++) {
-        const line = lines[i];
-        const trimmed = line.trim();
-
-        if (/^@@CODEBLOCK_(\d+)@@$/.test(trimmed)) {
-          if (inList) { html += "</ul>"; inList = false; }
-          if (inTable) { html += "</tbody></table>"; inTable = false; tableHeaderDone = false; }
-          const idx = Number(trimmed.match(/^@@CODEBLOCK_(\d+)@@$/)[1]);
-          const blk = codeBlocks[idx];
-          html += `
-            <div class="code-wrap">
-              <div class="code-top">
-                <span>${escapeHtml(blk.lang)}</span>
-                <button class="copy-btn" data-copy-idx="${idx}">Copy</button>
-              </div>
-              <pre>${escapeHtml(blk.code)}</pre>
-            </div>`;
-          continue;
-        }
-
-        if (trimmed.startsWith("|") && trimmed.endsWith("|")) {
-          if (inList) { html += "</ul>"; inList = false; }
-          const cells = trimmed.slice(1, -1).split("|").map((c) => c.trim());
-          if (cells.every((c) => /^:?-{2,}:?$/.test(c))) {
-            continue;
-          }
-          if (!inTable) {
-            html += "<table><thead><tr>" + cells.map((c) => `<th>${formatInline(c)}</th>`).join("") + "</tr></thead><tbody>";
-            inTable = true;
-            tableHeaderDone = true;
-          } else {
-            html += "<tr>" + cells.map((c) => `<td>${formatInline(c)}</td>`).join("") + "</tr>";
-          }
-          continue;
-        } else if (inTable) {
-          html += "</tbody></table>";
-          inTable = false;
-          tableHeaderDone = false;
-        }
-
-        if (/^#{1,3}\s+/.test(trimmed)) {
-          if (inList) { html += "</ul>"; inList = false; }
-          const level = trimmed.match(/^(#{1,3})/)[1].length;
-          const content = trimmed.replace(/^#{1,3}\s+/, "");
-          html += `<h${level}>${formatInline(content)}</h${level}>`;
-        } else if (/^[-*]\s+/.test(trimmed) || /^\d+\.\s+/.test(trimmed)) {
-          if (!inList) { html += "<ul>"; inList = true; }
-          const item = trimmed.replace(/^([-*]|\d+\.)\s+/, "");
-          html += `<li>${formatInline(item)}</li>`;
-        } else if (!trimmed) {
-          if (inList) { html += "</ul>"; inList = false; }
+      let hasLogs = false;
+      for (const f of files) {
+        const text = await f.text();
+        if (f.name.toLowerCase().endsWith(".xml")) {
+          pytestInput.value = text;
         } else {
-          if (inList) { html += "</ul>"; inList = false; }
-          html += `<p>${formatInline(trimmed)}</p>`;
+          if (!hasLogs) { logsInput.value = ""; hasLogs = true; }
+          logsInput.value = (logsInput.value.trim() ? logsInput.value.trim() + "\n\n" : "") + `/* ${f.name} */\n` + text;
         }
       }
+      updateStats();
+      resetSessionForNewLogs();
+      showToast(`Loaded ${files.length} file(s) — session reset`);
+      fileUploadInput.value = "";
+    });
 
+    function renderMarkdownLite(md) {
+      const blocks = [];
+      const text = md.replace(/```(\w*)\n?([\s\S]*?)```/g, (_, lang, code) => {
+        const idx = blocks.length;
+        blocks.push({ lang: lang || "cli", code: code.trim() });
+        return `\n@@INLINE_CODE_${idx}@@\n`;
+      });
+      const lines = text.split(/\r?\n/);
+      let html = "", inList = false, inTable = false;
+      const fmt = (s) => escapeHtml(s)
+        .replace(/`([^`]+)`/g, "<code>$1</code>")
+        .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
+        .replace(/\*([^*]+)\*/g, "<em>$1</em>");
+      for (const raw of lines) {
+        const t = raw.trim();
+        const blkMatch = t.match(/^@@INLINE_CODE_(\d+)@@$/);
+        if (blkMatch) {
+          if (inList) { html += "</ul>"; inList = false; }
+          if (inTable) { html += "</tbody></table>"; inTable = false; }
+          const idx = Number(blkMatch[1]);
+          const blk = blocks[idx];
+          html += `<div class="dark-code" style="margin:6px 0 10px;"><button class="copy-mini" data-inline-copy="${idx}" title="Copy">⧉</button>${escapeHtml(blk.code)}</div>`;
+          continue;
+        }
+        if (t.startsWith("|") && t.endsWith("|")) {
+          if (inList) { html += "</ul>"; inList = false; }
+          const cells = t.slice(1, -1).split("|").map((c) => c.trim());
+          if (cells.every((c) => /^:?-{2,}:?$/.test(c))) continue;
+          if (!inTable) { html += "<table><thead><tr>" + cells.map((c) => `<th>${fmt(c)}</th>`).join("") + "</tr></thead><tbody>"; inTable = true; }
+          else { html += "<tr>" + cells.map((c) => `<td>${fmt(c)}</td>`).join("") + "</tr>"; }
+          continue;
+        } else if (inTable) { html += "</tbody></table>"; inTable = false; }
+        if (/^#{1,3}\s+/.test(t)) { if (inList) { html += "</ul>"; inList = false; } html += `<h3>${fmt(t.replace(/^#{1,3}\s+/, ""))}</h3>`; }
+        else if (/^[-*]\s+/.test(t) || /^\d+\.\s+/.test(t)) { if (!inList) { html += "<ul>"; inList = true; } html += `<li>${fmt(t.replace(/^([-*]|\d+\.)\s+/, ""))}</li>`; }
+        else if (!t) { if (inList) { html += "</ul>"; inList = false; } }
+        else { if (inList) { html += "</ul>"; inList = false; } html += `<p>${fmt(t)}</p>`; }
+      }
       if (inList) html += "</ul>";
       if (inTable) html += "</tbody></table>";
+      return { html, blocks };
+    }
 
-      const container = document.createElement("div");
-      container.innerHTML = html;
-      container.querySelectorAll("[data-copy-idx]").forEach((btn) => {
+    function appendUserMessage(text) {
+      if (welcomeBlock) welcomeBlock.style.display = "none";
+      const ts = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+      const row = document.createElement("div");
+      row.className = "msg-user-row";
+      row.innerHTML = `
+        <div class="user-bubble">${escapeHtml(text)}<span class="ts">${ts} ✓✓</span></div>
+        <div class="avatar-u">S</div>`;
+      chatStream.appendChild(row);
+      chatStream.scrollTop = chatStream.scrollHeight;
+    }
+
+    function appendAIMessage(reply, elapsedSec, userPrompt, isError = false) {
+      if (welcomeBlock) welcomeBlock.style.display = "none";
+      const codeBlocks = [];
+      reply.replace(/```(\w*)\n([\s\S]*?)```/g, (_, lang, code) => {
+        codeBlocks.push({ lang: lang || "cli", code: code.trim() });
+      });
+
+      const detectedRouters = detectRouters(`${logsInput.value}\n${reply}`);
+      const showTopo = !isError && shouldShowTopology(userPrompt, reply);
+      const rawFaults = showTopo ? detectFaultRouters(reply, detectedRouters) : [];
+      const rawBroken = showTopo ? detectBrokenLinks(reply, detectedRouters) : [];
+      const auth = showTopo ? getAuthoritativeFaults(rawFaults, rawBroken) : { faults: [], brokenLinks: [] };
+      const faults = auth.faults;
+      const brokenLinks = auth.brokenLinks;
+      if (!isError) {
+        lastLatencySec = Math.min(20, Number(elapsedSec) || 0);
+        const speedSub = document.getElementById("speedGaugeSub");
+        if (speedSub) speedSub.textContent = `Last diagnosis completed in ${elapsedSec}s.`;
+        updateSpeedometers(null);
+        updateStats();
+      }
+      const isTruncated = !isError && (/\*\*$/.test(reply.trim()) || (reply.trim().length < 240 && !/fix|verif|evidence/i.test(reply)));
+      const hasEvidence = /evidence|timestamp|log|mistake/i.test(reply);
+      const hasFix = codeBlocks.length > 0 || /suggested correction|fix command/i.test(reply);
+      const confScore = isTruncated
+        ? 45
+        : Math.min(98, 55 + (logsInput.value.trim() ? 15 : 0) + (pytestInput.value.trim() ? 10 : 0) + (hasEvidence ? 9 : 0) + (hasFix ? 9 : 0));
+
+      const row = document.createElement("div");
+      row.className = "msg-ai-row";
+
+      const rendered = isError ? { html: escapeHtml(reply), blocks: [] } : renderMarkdownLite(reply);
+      const splitHtml = "";
+
+      const topoStatusText = brokenLinks.length
+        ? `⚠ Broken link: ${brokenLinks.map(([a, b]) => `${a} ↔ ${b}`).join(", ")}`
+        : (faults.length ? `⚠ Fault detected: ${faults.join(", ")}` : "● All links healthy");
+      const topoHtml = showTopo ? `
+        <div class="topo-box">
+          <div class="topo-box-head">
+            <span>Network Topology (${detectedRouters.join(" — ")})</span>
+            <span style="font-size:11px;color:${(brokenLinks.length || faults.length) ? "var(--red-600)" : "var(--green-600)"};">
+              ${topoStatusText}
+            </span>
+          </div>
+          ${buildTopologySVG(faults, detectedRouters, brokenLinks)}
+        </div>` : "";
+
+      row.innerHTML = `
+        <div class="avatar-ai">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M4 12v0M8 8v8M12 4v16M16 9v6M20 12v0"/></svg>
+        </div>
+        <div class="ai-col">
+          <span class="status-chip ${isError ? "error" : ""}">
+            ${isError ? "Error" : `Analysis Complete ✓ · ${elapsedSec}s`}
+          </span>
+          <div class="diag-card">
+            <div class="diag-head">
+              <div class="diag-title">${isError ? "⚠ System Notice" : "⚠ Diagnosis &amp; Root Cause"}</div>
+              ${isError ? "" : buildConfidenceRingSVG(confScore)}
+            </div>
+            <div class="diag-body">${rendered.html}</div>
+            ${splitHtml}
+            ${topoHtml}
+          </div>
+          ${!isError ? `
+          <div class="action-pills">
+            <button class="action-pill" data-follow="Check OSPF, ISIS, and BGP neighbor states across all routers.">Check Neighbors</button>
+            <button class="action-pill" data-follow="Give me only the exact CLI fix commands grouped by router.">Only Fix Commands</button>
+            <button class="action-pill" data-follow="Generate a concise incident report for Jira.">Incident Report</button>
+          </div>
+          <div class="suggest-banner" data-follow="Also correlate the pytest failures in the XML report with these router logs.">
+            <div>
+              <strong>Would you like me to also analyze the pytest failures related to this issue?</strong>
+              <span>This will correlate test failures with network events.</span>
+            </div>
+            <span style="font-size:16px;color:var(--blue-500);font-weight:700;">›</span>
+          </div>` : ""}
+        </div>`;
+
+      row.querySelectorAll("[data-inline-copy]").forEach((btn) => {
         btn.addEventListener("click", async () => {
-          const code = codeBlocks[Number(btn.dataset.copyIdx)].code;
-          await navigator.clipboard.writeText(code);
-          btn.textContent = "Copied!";
-          setTimeout(() => (btn.textContent = "Copy"), 1200);
+          await navigator.clipboard.writeText(rendered.blocks[Number(btn.dataset.inlineCopy)].code);
+          btn.textContent = "✓";
+          setTimeout(() => (btn.textContent = "⧉"), 1200);
         });
       });
-      return container;
+
+      row.querySelectorAll("[data-follow]").forEach((el) => {
+        el.addEventListener("click", () => sendPrompt(el.dataset.follow));
+      });
+
+      chatStream.appendChild(row);
+      chatStream.scrollTop = chatStream.scrollHeight;
     }
 
-    function appendMessage(role, content, isError = false) {
-      if (welcomeBox) welcomeBox.style.display = "none";
-      const wrap = document.createElement("div");
-      wrap.className = `msg ${role}` + (isError ? " error" : "");
-      const roleLabel = document.createElement("div");
-      roleLabel.className = "msg-role";
-      roleLabel.textContent = role === "user" ? "You" : (isError ? "Error" : "LogRCA AI");
-
-      const bubble = document.createElement("div");
-      bubble.className = "bubble";
-      if (role === "assistant" && !isError) {
-        bubble.appendChild(renderMarkdown(content));
-      } else {
-        bubble.textContent = content;
-      }
-
-      wrap.appendChild(roleLabel);
-      wrap.appendChild(bubble);
-      messagesEl.appendChild(wrap);
-      messagesEl.scrollTop = messagesEl.scrollHeight;
-    }
-
-    function setBusy(state, text) {
+    function setBusy(state, label) {
       busy = state;
-      analyzeBtn.disabled = state;
       sendBtn.disabled = state;
-      statusDot.className = "dot" + (state ? " busy" : "");
-      statusText.textContent = text;
+      analyzeSidebarBtn.disabled = state;
+      if (analyzeTopBtn) analyzeTopBtn.disabled = state;
+      statusDot.className = "dot-live" + (state ? " busy" : "");
+      railDot.className = "dot-live" + (state ? " busy" : "");
+      statusText.textContent = label;
     }
 
-    async function runAnalysis(userPrompt) {
-      if (busy) return;
-      if (!logsInput.value.trim() && !pytestInput.value.trim()) {
-        appendMessage("assistant", "Please paste router logs and/or a pytest report on the left first.", true);
+    function showThinking() {
+      const row = document.createElement("div");
+      row.className = "msg-ai-row";
+      row.innerHTML = `
+        <div class="avatar-ai"><div class="spinner" style="border-color:rgba(255,255,255,0.3);border-top-color:#fff;"></div></div>
+        <div class="ai-col">
+          <div class="diag-card" style="padding:12px 16px;display:flex;flex-direction:row;align-items:center;gap:10px;color:var(--muted);">
+            <div class="spinner"></div> Analyzing router logs &amp; building diagnosis...
+          </div>
+        </div>`;
+      chatStream.appendChild(row);
+      chatStream.scrollTop = chatStream.scrollHeight;
+      thinkingEl = row;
+    }
+
+    async function sendPrompt(text) {
+      const prompt = (text || "").trim();
+      if (!prompt || busy) return;
+      switchView("workspace");
+
+      // Instant local topology preview if user only asks to show the topology without logs
+      if (!logsInput.value.trim() && !pytestInput.value.trim() && /topolog|diagram/i.test(prompt)) {
+        appendUserMessage(prompt);
+        appendAIMessage(
+          "### Lab Network Topology\nHere is the current 6-router lab topology (**CE1 — PE1 — P1 — P2 — PE2 — CE2**). Load or paste router logs to highlight faults automatically.",
+          "0.1",
+          prompt
+        );
         return;
       }
 
-      const prompt = userPrompt.trim();
-      if (!prompt) return;
+      if (!logsInput.value.trim() && !pytestInput.value.trim()) {
+        appendUserMessage(prompt);
+        appendAIMessage("Please paste your **Log Report** and/or **Pytest Report** in the left tabs first, then click **Analyze**.", "0.0", prompt, true);
+        return;
+      }
 
-      appendMessage("user", prompt);
+      const currentSnapshot = `${logsInput.value}\n@@\n${pytestInput.value}`;
+      if (lastLogsHash && currentSnapshot !== lastLogsHash && chatHistory.length > 0) {
+        chatHistory = [];
+      }
+      lastLogsHash = currentSnapshot;
+
+      appendUserMessage(prompt);
       chatHistory.push({ role: "user", content: prompt });
-      setBusy(true, "Analyzing logs...");
+      updateStats();
+      setBusy(true, "Analyzing...");
+      showThinking();
+      const t0 = performance.now();
 
       try {
         const res = await fetch("/api/analyze", {
@@ -883,99 +2341,314 @@
           }),
         });
         const data = await res.json();
+        if (thinkingEl) { thinkingEl.remove(); thinkingEl = null; }
+        const sec = ((performance.now() - t0) / 1000).toFixed(1);
         if (!res.ok) {
           chatHistory.pop();
-          appendMessage("assistant", data.error || "Request failed.", true);
+          appendAIMessage(data.error || "Request failed.", sec, prompt, true);
           return;
         }
         chatHistory.push({ role: "assistant", content: data.reply });
-        appendMessage("assistant", data.reply);
+        appendAIMessage(data.reply, sec, prompt, false);
       } catch (err) {
+        if (thinkingEl) { thinkingEl.remove(); thinkingEl = null; }
         chatHistory.pop();
-        appendMessage("assistant", `Connection error: ${err.message}`, true);
+        appendAIMessage(`Connection error: ${err.message}`, "0.0", prompt, true);
       } finally {
-        setBusy(false, "Ready");
+        updateStats();
+        setBusy(false, "System Online");
       }
     }
 
-    analyzeBtn.addEventListener("click", () => {
-      runAnalysis(
-        "Analyze the pasted router logs and pytest report. Provide a clear summary, root cause analysis, evidence, exact CLI fix commands, and verification steps."
-      );
-    });
-
     sendBtn.addEventListener("click", () => {
       const q = followUpInput.value;
-      if (!q.trim()) return;
       followUpInput.value = "";
-      runAnalysis(q);
+      sendPrompt(q);
     });
 
     followUpInput.addEventListener("keydown", (e) => {
-      if (e.key === "Enter" && !e.shiftKey) {
-        e.preventDefault();
-        sendBtn.click();
-      }
+      if (e.key === "Enter") { e.preventDefault(); sendBtn.click(); }
     });
 
-    document.querySelectorAll(".chip").forEach((chip) => {
-      chip.addEventListener("click", () => runAnalysis(chip.dataset.prompt));
+    document.querySelectorAll("[data-prompt]").forEach((btn) => {
+      btn.addEventListener("click", () => sendPrompt(btn.dataset.prompt));
+    });
+
+    document.getElementById("topoMiniBtn").addEventListener("click", () => {
+      sendPrompt("Show me the network topology diagram and highlight any faults from the loaded logs.");
     });
 
     newChatBtn.addEventListener("click", () => {
       chatHistory = [];
-      messagesEl.innerHTML = "";
-      messagesEl.appendChild(welcomeBox);
-      welcomeBox.style.display = "block";
+      chatStream.innerHTML = "";
+      chatStream.appendChild(welcomeBlock);
+      welcomeBlock.style.display = "flex";
+      updateStats();
+      showToast("New session started");
     });
 
-    async function refreshReportsList() {
+    document.getElementById("exportNavBtn").addEventListener("click", () => {
+      if (!chatHistory.length) { showToast("No analysis to export yet"); return; }
+      const md = chatHistory.map((m) => `### ${m.role === "user" ? "Operator" : "LogRCA"}\n\n${m.content}`).join("\n\n---\n\n");
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(new Blob([md], { type: "text/markdown" }));
+      a.download = `logrca-report-${new Date().toISOString().slice(0, 10)}.md`;
+      a.click();
+      showToast("Exported Markdown report");
+    });
+
+    async function refreshReports() {
       try {
         const res = await fetch("/api/reports");
         if (!res.ok) return;
         const data = await res.json();
-        const prev = reportSelect.value;
-        reportSelect.innerHTML = '<option value="">Latest pytest XML (auto)</option>';
-        for (const name of (data.xml_files || [])) {
-          const opt = document.createElement("option");
-          opt.value = name;
-          opt.textContent = name;
-          reportSelect.appendChild(opt);
+        const xmls = data.xml_files || [];
+        const logs = data.log_files || [];
+        const total = xmls.length + logs.length;
+        navCount.textContent = String(total);
+        document.getElementById("kpiFiles").textContent = String(total);
+        document.getElementById("kpiFilesSub").textContent = `${xmls.length} XML · ${logs.length} .log`;
+
+        const items = [
+          ...logs.map((name) => ({ name, kind: "Router Log", isXml: false })),
+          ...xmls.map((name) => ({ name, kind: "Pytest XML", isXml: true })),
+        ].slice(0, 6);
+
+        if (!items.length) {
+          recentFilesList.innerHTML = `<div style="font-size:12px;color:var(--muted);">No files found in reports directory.</div>`;
+          return;
         }
-        if (prev) reportSelect.value = prev;
+
+        recentFilesList.innerHTML = items.map((it) => `
+          <div class="file-item" data-pull-xml="${it.isXml ? escapeHtml(it.name) : ""}">
+            <div class="file-icon">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+            </div>
+            <div class="file-meta">
+              <strong>${escapeHtml(it.name)}</strong>
+              <span>${it.kind}</span>
+            </div>
+          </div>`).join("");
+
+        recentFilesList.querySelectorAll(".file-item").forEach((el) => {
+          el.addEventListener("click", () => pullLatest(el.dataset.pullXml || ""));
+        });
       } catch (_) {}
     }
 
-    pullLatestBtn.addEventListener("click", async () => {
+    async function pullLatest(xmlName = "") {
       if (busy) return;
-      await refreshReportsList();
-      const xmlParam = reportSelect.value ? `?xml=${encodeURIComponent(reportSelect.value)}` : "";
-      setBusy(true, "Pulling QA logs...");
+      setBusy(true, "Pulling QA...");
       try {
-        const res = await fetch(`/api/pull-latest${xmlParam}`);
+        const q = xmlName ? `?xml=${encodeURIComponent(xmlName)}` : "";
+        const res = await fetch(`/api/pull-latest${q}`);
+        const data = await res.json();
+        if (!res.ok) { showToast(data.error || "Failed to pull QA logs"); return; }
+        logsInput.value = data.logs || "";
+        pytestInput.value = data.pytest_report || "";
+        srcLogsMirror.value = logsInput.value;
+        srcPytestMirror.value = pytestInput.value;
+        updateStats();
+        resetSessionForNewLogs();
+        showToast(`Loaded ${(data.log_files || []).length} log(s) + ${data.xml_name || "no XML"}`);
+      } catch (err) {
+        showToast(`Pull error: ${err.message}`);
+      } finally {
+        setBusy(false, "System Online");
+      }
+    }
+
+    async function loadDbProjects() {
+      if (!projectSelect) return;
+      try {
+        const res = await fetch("/api/db/projects");
+        if (!res.ok) return;
+        const data = await res.json();
+        const prev = projectSelect.value;
+        const projects = data.projects || [];
+        projectSelect.innerHTML = `<option value="">${projects.length ? "Manual Paste (select project)" : "No DB projects yet (Manual Paste)"}</option>`;
+        for (const p of projects) {
+          const opt = document.createElement("option");
+          opt.value = p.table;
+          opt.textContent = `${p.label} (${p.batches} batch${p.batches === 1 ? "" : "es"}, ${p.rows} logs)`;
+          projectSelect.appendChild(opt);
+        }
+        if (prev && projects.some((p) => p.table === prev)) projectSelect.value = prev;
+      } catch (_) {}
+    }
+
+    async function loadProjectTopology(table) {
+      try {
+        const [topoRes, stateRes] = await Promise.all([
+          fetch(`/api/gns3/topology?project=${encodeURIComponent(table)}`),
+          fetch(`/api/db/router-state?table=${encodeURIComponent(table)}`),
+        ]);
+        activeRouterState = stateRes.ok ? await stateRes.json() : null;
+        if (!topoRes.ok) {
+          activeGns3Topology = null;
+          return;
+        }
+        const topo = await topoRes.json();
+        activeGns3Topology = topo;
+        const { faults, brokenLinks } = getAuthoritativeFaults([], []);
+        const svg = buildGns3TopologySVG(topo, faults, brokenLinks);
+        const wSlot = document.getElementById("welcomeTopoSlot");
+        const dSlot = document.getElementById("dashTopoSlot");
+        if (wSlot) wSlot.innerHTML = svg;
+        if (dSlot) dSlot.innerHTML = svg;
+        showToast(`Synced exact GNS3 topology for ${topo.project_name} (${topo.nodes.length} nodes, ${topo.links.length} links)`);
+      } catch (_) {
+        activeGns3Topology = null;
+        activeRouterState = null;
+      }
+    }
+
+    async function loadProjectLogs(table) {
+      if (!table || busy) return;
+      setBusy(true, "Loading project history...");
+      try {
+        await loadProjectTopology(table);
+        const res = await fetch(`/api/db/project-logs?table=${encodeURIComponent(table)}`);
         const data = await res.json();
         if (!res.ok) {
-          appendMessage("assistant", data.error || "Failed to pull latest QA logs.", true);
+          showToast(data.error || "Failed to load project logs");
           return;
         }
         logsInput.value = data.logs || "";
-        pytestInput.value = data.pytest_report || "";
-        updateStats(logsInput, logsStats);
-        updateStats(pytestInput, pytestStats);
-        const logCount = (data.log_files || []).length;
-        const xmlLabel = data.xml_name || "no XML";
-        statusText.textContent = `Loaded ${logCount} logs + ${xmlLabel}`;
+        srcLogsMirror.value = logsInput.value;
+        updateStats();
+        resetSessionForNewLogs();
+        // Switch left tab to Log Report so user can see the chronological timeline
+        document.querySelectorAll(".panel-tab").forEach((t) => t.classList.toggle("active", t.dataset.ltab === "logs"));
+        activeLeftTab = "logs";
+        logsInput.style.display = "block";
+        pytestInput.style.display = "none";
+        showToast(`Loaded ${data.total_batches} batch(es), ${data.total_rows} logs from ${table}`);
       } catch (err) {
-        appendMessage("assistant", `Pull error: ${err.message}`, true);
+        showToast(`DB load error: ${err.message}`);
       } finally {
-        busy = false;
-        analyzeBtn.disabled = false;
-        sendBtn.disabled = false;
-        statusDot.className = "dot";
+        setBusy(false, "System Online");
+      }
+    }
+
+    if (projectSelect) {
+      projectSelect.addEventListener("change", () => {
+        if (projectSelect.value) loadProjectLogs(projectSelect.value);
+      });
+    }
+    if (refreshProjectsBtn) {
+      refreshProjectsBtn.addEventListener("click", async () => {
+        await loadDbProjects();
+        showToast("Refreshed DB projects");
+      });
+    }
+
+    const routerDrawer = document.getElementById("routerDrawer");
+    const drawerBackdrop = document.getElementById("drawerBackdrop");
+    const drawerTitle = document.getElementById("drawerTitle");
+    const drawerSub = document.getElementById("drawerSub");
+    const drawerBody = document.getElementById("drawerBody");
+    const drawerCloseBtn = document.getElementById("drawerCloseBtn");
+
+    function closeRouterDrawer() {
+      routerDrawer.classList.remove("open");
+      drawerBackdrop.classList.remove("open");
+      routerDrawer.setAttribute("aria-hidden", "true");
+    }
+    if (drawerCloseBtn) drawerCloseBtn.addEventListener("click", closeRouterDrawer);
+    if (drawerBackdrop) drawerBackdrop.addEventListener("click", closeRouterDrawer);
+
+    async function openRouterInspector(routerName) {
+      const rName = String(routerName || "").toUpperCase();
+      drawerTitle.innerHTML = `${escapeHtml(rName)}`;
+      drawerSub.textContent = "Loading live state from SQLite...";
+      drawerBody.innerHTML = `<div style="display:flex;align-items:center;gap:8px;color:var(--muted);"><div class="spinner"></div> Reading router telemetry...</div>`;
+      routerDrawer.classList.add("open");
+      drawerBackdrop.classList.add("open");
+      routerDrawer.setAttribute("aria-hidden", "false");
+
+      const table = projectSelect && projectSelect.value ? projectSelect.value : "";
+      if (!table) {
+        drawerSub.textContent = "No DB project selected";
+        drawerBody.innerHTML = `<div style="color:var(--muted);font-size:12.5px;">Select a project from the <strong>Project:</strong> dropdown at the top bar to inspect live SQLite telemetry for <strong>${escapeHtml(rName)}</strong> (uses zero Gemini quota).</div>`;
+        return;
+      }
+
+      try {
+        const res = await fetch(`/api/db/router-state?table=${encodeURIComponent(table)}`);
+        const data = await res.json();
+        if (!res.ok) {
+          drawerSub.textContent = "Error";
+          drawerBody.innerHTML = `<div style="color:var(--red-600);font-size:12.5px;">${escapeHtml(data.error || "Failed to load router state")}</div>`;
+          return;
+        }
+        const st = (data.routers || {})[rName];
+        if (!st) {
+          drawerSub.textContent = `Table: ${table}`;
+          drawerBody.innerHTML = `<div style="color:var(--muted);font-size:12.5px;">Router <strong>${escapeHtml(rName)}</strong> was not found in the latest batch of <strong>${escapeHtml(table)}</strong>.</div>`;
+          return;
+        }
+        drawerTitle.innerHTML = `${escapeHtml(rName)} <span class="${st.healthy ? "pill-up" : "pill-down"}">${st.healthy ? "Healthy" : "Fault"}</span>`;
+        drawerSub.textContent = `${(st.protocol || "").toUpperCase()} · ${st.console || ""} · ${data.latest_batch}`;
+
+        const ifaceRows = (st.interfaces || []).map((i) => `
+          <tr>
+            <td class="mono">${escapeHtml(i.name)}</td>
+            <td class="mono">${escapeHtml(i.ip)}</td>
+            <td><span class="${i.admin === "up" ? "pill-up" : "pill-down"}">${escapeHtml(i.admin)}</span></td>
+            <td><span class="${i.link === "up" ? "pill-up" : "pill-down"}">${escapeHtml(i.link)}</span></td>
+          </tr>`).join("") || `<tr><td colspan="4" style="color:var(--muted);">No active interfaces found</td></tr>`;
+
+        const nbrRows = (st.neighbors || []).map((n) => `
+          <tr>
+            <td class="mono">${escapeHtml(n.id)}</td>
+            <td><span class="${n.state.toLowerCase().startsWith("full") ? "pill-up" : "pill-down"}">${escapeHtml(n.state)}</span></td>
+            <td class="mono">${escapeHtml(n.addr)}</td>
+            <td class="mono">${escapeHtml(n.iface)}</td>
+          </tr>`).join("") || `<tr><td colspan="4" style="color:var(--muted);">0 OSPF neighbors</td></tr>`;
+
+        const eventsText = (st.events || []).length
+          ? escapeHtml(st.events.join("\n"))
+          : "No IFMGR / OSPF session state-change events in latest log.";
+
+        drawerBody.innerHTML = `
+          <div class="drawer-kpis">
+            <div class="drawer-kpi"><strong>${st.route_count}</strong><span>Total Routes</span></div>
+            <div class="drawer-kpi"><strong>${st.ospf_routes}</strong><span>OSPF Routes</span></div>
+            <div class="drawer-kpi"><strong>${st.full_count}</strong><span>Full Neighbors</span></div>
+          </div>
+          <div class="drawer-sec">
+            <h4>Interfaces (show ip interface brief)</h4>
+            <table class="drawer-table"><thead><tr><th>Iface</th><th>IP</th><th>Admin</th><th>Link</th></tr></thead><tbody>${ifaceRows}</tbody></table>
+          </div>
+          <div class="drawer-sec">
+            <h4>OSPF Neighbors</h4>
+            <table class="drawer-table"><thead><tr><th>Neighbor ID</th><th>State</th><th>Address</th><th>Iface</th></tr></thead><tbody>${nbrRows}</tbody></table>
+          </div>
+          <div class="drawer-sec">
+            <h4>Routing Table Sample (${st.connected_routes} connected)</h4>
+            <div class="drawer-events">${(st.routes || []).length ? escapeHtml(st.routes.join("\n")) : "No routes parsed."}</div>
+          </div>
+          <div class="drawer-sec">
+            <h4>Recent Link &amp; Protocol Events</h4>
+            <div class="drawer-events">${eventsText}</div>
+          </div>`;
+      } catch (err) {
+        drawerSub.textContent = "Connection error";
+        drawerBody.innerHTML = `<div style="color:var(--red-600);font-size:12.5px;">${escapeHtml(err.message)}</div>`;
+      }
+    }
+
+    // Event delegation: clicking any SVG router node opens the live SQLite Inspector Drawer
+    document.addEventListener("click", (e) => {
+      const node = e.target.closest(".topo-node-btn");
+      if (node && node.dataset.router) {
+        openRouterInspector(node.dataset.router);
       }
     });
 
-    refreshReportsList();
+    loadDbProjects();
+    updateStats();
   </script>
 </body>
 </html>

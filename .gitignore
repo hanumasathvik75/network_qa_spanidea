@@ -4,6 +4,7 @@ __pycache__/
 .pytest_cache/
 reports/*.xml
 reports/*.pdf
+reports/*.db*
 reports/logs/
 *.log
 .env

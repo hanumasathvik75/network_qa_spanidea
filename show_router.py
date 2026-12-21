@@ -16,6 +16,7 @@ from pathlib import Path
 
 from .api.client import GNS3Client
 from .config import load_config
+from .log_archive_db import archive_project_logs
 from .utils.validators import ROUTER_NAMES
 from .verification import NetworkVerifier, RouterConsole
 
@@ -122,21 +123,39 @@ def fetch_router_logs(verifier: NetworkVerifier, router: str, protocol: str = ""
 
 
 def collect_all_router_logs(client: GNS3Client, config: dict) -> dict[str, Path]:
-    """Collect logs from all active routers and save them under reports/logs/."""
+    """Collect logs from all active routers, save under reports/logs/, and archive to SQLite."""
     verifier = NetworkVerifier(client, config)
     protocol = str(config.get("routing_protocol", ""))
+    project_name = str(config.get("project_name", "default_project"))
     router_names = _active_router_names(config)
     logs_dir = Path(__file__).resolve().parent / "reports" / "logs"
     logs_dir.mkdir(parents=True, exist_ok=True)
     saved: dict[str, Path] = {}
+    db_entries: list[tuple[str, str, int, str]] = []
     for name in router_names:
         out_path = logs_dir / f"{name}.log"
+        host = str(config.get("console_host", "127.0.0.1"))
+        port = 0
         try:
+            node = verifier.get_router_node(name)
+            port = int(node.get("console") or node.get("console_port") or 0)
+            host = str(node.get("console_host") or host)
             content = fetch_router_logs(verifier, name, protocol)
         except Exception as error:
             content = f"=== {name} Logs ===\nFailed to collect logs: {error}\n"
         out_path.write_text(content, encoding="utf-8")
         saved[name] = out_path
+        db_entries.append((name, host, port, content))
+
+    try:
+        result = archive_project_logs(project_name, protocol, db_entries)
+        print(
+            f"Archived {result['inserted']} log(s) to SQLite table '{result['table']}' "
+            f"({result['skipped']} unchanged skipped)."
+        )
+    except Exception as error:
+        print(f"Warning: could not archive logs to SQLite: {error}")
+
     return saved
 
 
